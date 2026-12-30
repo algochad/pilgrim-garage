@@ -23,6 +23,7 @@ import threading
 import time
 import traceback
 import urllib.parse
+import urllib.request
 import webbrowser
 from collections import deque
 from datetime import datetime, timezone
@@ -2064,18 +2065,58 @@ def make_server(host: str = '127.0.0.1', port: int = 7283, data_dir_override: st
     return AppServer((host, port), Handler)
 
 
+def _is_pilgrim_running(host: str, port: int, timeout: float = 0.8) -> bool:
+    """True if something at host:port answers /api/state as Pilgrim Garage."""
+    probe_host = host if host not in ('0.0.0.0', '::', '') else '127.0.0.1'
+    try:
+        with urllib.request.urlopen('http://%s:%d/api/state' % (probe_host, port), timeout=timeout) as r:
+            data = json.loads(r.read().decode('utf-8', 'replace'))
+            return isinstance(data, dict) and data.get('appName') == APP_NAME
+    except Exception:
+        return False
+
+
 def main(argv: list[str] | None = None) -> int:
     import argparse
+    import errno as _errno
     p = argparse.ArgumentParser(prog='python -m engine.dl2app', description='Pilgrim Garage desktop app')
     p.add_argument('--host', default='127.0.0.1')
-    p.add_argument('--port', type=int, default=7283)
+    p.add_argument('--port', type=int, default=None,
+                   help='web UI port (default 7283; if taken by another program the next free port is used)')
     p.add_argument('--data-dir', default=None, help='data folder (default per-OS; PILGRIM_DATA overrides)')
     p.add_argument('--no-browser', action='store_true')
     args = p.parse_args(argv)
-    httpd = make_server(args.host, args.port, args.data_dir)
+    explicit_port = args.port is not None
+    base_port = args.port if explicit_port else 7283
+    httpd = None
+    chosen = None
+    for offset in range(0, 1 if explicit_port else 20):
+        port = base_port + offset
+        try:
+            httpd = make_server(args.host, port, args.data_dir)
+            chosen = port
+            break
+        except OSError as e:
+            busy = getattr(e, 'errno', None) in (_errno.EADDRINUSE, 48, 98, 10048)
+            if busy and _is_pilgrim_running(args.host, port):
+                url = 'http://%s:%d/' % (args.host if args.host not in ('0.0.0.0', '::', '') else '127.0.0.1', port)
+                print('Pilgrim Garage is already running at %s — opening it.' % url, flush=True)
+                if not args.no_browser:
+                    threading.Thread(target=lambda: (time.sleep(0.2), webbrowser.open(url)), daemon=True).start()
+                return 0
+            if busy and explicit_port:
+                print('Port %d is already in use by another program; choose another with --port N.' % port, flush=True)
+                return 1
+            if busy:
+                continue
+            print('Pilgrim Garage could not listen on %s:%d: %s' % (args.host, port, e), flush=True)
+            return 1
+    if httpd is None:
+        print('No free port found between %d and %d; close the other program or use --port N.' % (base_port, base_port + 19), flush=True)
+        return 1
     host, port = httpd.server_address[:2]
-    url = 'http://%s:%d/' % (host, port)
-    print('Pilgrim Garage %s — open %s' % (APP_VERSION, url), flush=True)
+    url = 'http://%s:%d/' % (args.host if args.host not in ('0.0.0.0', '::', '') else '127.0.0.1', port)
+    print('Pilgrim Garage %s — open %s%s' % (APP_VERSION, url, '' if chosen == base_port or explicit_port else ' (port %d was busy, using %d)' % (base_port, chosen)), flush=True)
     if not args.no_browser:
         threading.Thread(target=lambda: (time.sleep(0.4), webbrowser.open(url)), daemon=True).start()
     try:
