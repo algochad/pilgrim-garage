@@ -1667,11 +1667,25 @@ def send_job(sid: str, restore_mode: bool) -> None:
         PROC['p'] = p
         files_done = 0
         completed = False
+        rate_limited = False
         for raw in p.stdout:  # type: ignore[union-attr]
             line = raw.rstrip()
             if not line:
                 continue
             add_log(line[:300])
+            if 'rate limited by GarlicSaves' in line:
+                rate_limited = True
+                with LOCK:
+                    STATE['send']['message'] = 'GarlicSaves rate-limited the key service; stopping this transfer…'
+                try:
+                    p.terminate()
+                    p.wait(timeout=5)
+                except Exception:
+                    try:
+                        p.kill()
+                    except OSError:
+                        pass
+                break
             if 'GFP5 file complete' in line:
                 files_done += 1
                 with LOCK:
@@ -1697,6 +1711,10 @@ def send_job(sid: str, restore_mode: bool) -> None:
         PROC['p'] = None
         if CANCEL.is_set():
             raise AppError('cancelled', 'Send back cancelled')
+        if rate_limited:
+            raise AppError('rate_limited',
+                           'GarlicSaves rate-limited the key service during the transfer, so the PS5 did not receive the save. '
+                           'Wait a few minutes, then click Send save to PS5 again — the prepared save is reused, no new Prepare/encrypt needed.')
         if not completed and rc != 0:
             raise AppError('send_failed', 'The transfer tool ended with code %d; see the log.' % rc)
         with LOCK:

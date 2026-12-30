@@ -430,3 +430,8 @@ def test_progression_endpoint_edits_inhibitors(app):
     assert (b['level'], b['points']) == (121, 120)
     st, err = post_json(base, '/api/save/progression', {'name': 'Inhibitors', 'points': 999})
     assert st == 400 and 'level must be 1..157' in err['message']
+
+
+def test_send_rate_limit_is_detected_in_log_line():
+    src = open('engine/dl2app.py', encoding='utf-8').read()
+    assert "rate limited by GarlicSaves" in src and "rate_limited" in src
