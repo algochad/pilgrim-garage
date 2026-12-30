@@ -61,3 +61,65 @@ fork are kept intact; `NOTICE` carries an appended section for the DL2 additions
 
 Dying Light 2 is a trademark of Techland. This project is not affiliated with or endorsed by
 Techland. No game files, keys, or other people's saves are included in this repository.
+
+
+## GarlicSaves client (Phase 2)
+
+`engine/garlic.py` (kept from Save Garage, title-agnostic) + `engine/dl2garlic.py` (high-level
+Pilgrim Garage client) + `engine/credstore.py` + `engine/garlic_cli.py`.
+
+```bash
+# device-code sign-in (once per computer); shows a code and https://garlicsaves.com link, never PSN
+python -m engine.garlic_cli login
+python -m engine.garlic_cli whoami
+python -m engine.garlic_cli jobs
+python -m engine.garlic_cli job <job_id> --wait
+python -m engine.garlic_cli decrypt IMAGE.bin [--companion IMAGE.bin.bin] -o outdir
+python -m engine.garlic_cli encrypt param.sfo save.dat --account 0123456789abcdef -o save.bin
+python -m engine.garlic_cli resign save.bin --account 0123456789abcdef -o save.bin
+python -m engine.garlic_cli derive --client <32 hex> --server <32 hex> -o keys.bin
+python -m engine.garlic_cli logout
+```
+
+The same commands are reachable as `python -m engine.dl2 garlic ...`.
+
+### What leaves this machine
+
+Pilgrim Garage has **no telemetry**. Network calls go only to `garlicsaves.com` and your PS5 on
+the local network:
+
+- **GarlicSaves (`https://garlicsaves.com`)**
+  - Device sign-in: installation name "Pilgrim Garage" (`POST /api/v1/device/code`), polling
+    `POST /api/v1/device/token`; receives your worker key, installation ID and username.
+  - Public stats `GET /api/v1/stats` (optional, no key, no personal data).
+  - `decrypt` job: the encrypted PS5 save image and its sealed-key `.bin` companion (plus the
+    job request itself: `include_sce_sys`, `platform=ps5`). Decryption runs on GarlicSaves
+    worker consoles (paid Priority) or community volunteer consoles (free queue).
+  - `ppr_derive` job: the console's 16-byte client and server values (hex) used to derive
+    transfer keys for pairing / send-back.
+  - `encrypt` / `resign` / `createsave` jobs: the decrypted save files / ZIP (including
+    `sce_sys/param.sfo`) and the save's **PSN account ID** (16 hex) so the image is re-encrypted
+    for the same account.
+  - Job status polling, result download, recent jobs list, account check, and job cancellation
+    (`X-Worker-Key` + `X-Installation-Id` headers).
+- **Your PS5 on the local network**: UDP 1006 discovery, TCP 1004 control, TCP 1005 data.
+- **Nothing else**: no PSN login is ever performed (no PSN password, 2FA code or cookie is asked
+  for, handled or stored); the PSN account ID is read from the save image; no analytics, ads,
+  update pings or other destinations.
+
+Secrets — `worker_key`, `job_token`, signed result URLs — are never printed to logs, the CLI or
+the UI (`describe_error` and `GarlicClient._sanitize` scrub them). The credential is stored in
+the OS keychain (keyring / macOS Keychain / Linux Secret Service / Windows DPAPI) with a private
+mode-600 file fallback; for development `GARLICSAVES_WORKER_KEY` and
+`GARLICSAVES_INSTALLATION_ID` override storage. Set `GARLICSAVES_SERVER` to point the client at
+another compatible server.
+
+### Mock tests and live smoke
+
+```bash
+.venv/bin/python -m pytest tests/test_garlic.py -q          # local mock server, no network
+GARLICSAVES_LIVE_TEST=1 .venv/bin/python -m pytest tests/test_garlic.py::test_live_smoke_public_stats -q
+```
+
+The live test is skipped unless `GARLICSAVES_LIVE_TEST=1`; it only reads public stats (no key,
+no job, no save upload).

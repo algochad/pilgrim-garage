@@ -1,12 +1,18 @@
+# Pilgrim Garage - modified from Save Garage (engine/garlic.py).
 # Save Garage - Copyright (C) 2026 CoreyLyu76 (gta6-save-editor) and NotHGM - GNU GPL v3; NotHGM's parts also carry
 # the additional terms in NOTICE. See LICENSE.
+# Changes for Pilgrim Garage: app name, user agent, dev env var names (GARLICSAVES_WORKER_KEY /
+# GARLICSAVES_INSTALLATION_ID), and no other protocol change. The client itself is title-agnostic.
 """GarlicSaves client: decrypt, encrypt and transfer-key derivation, and the sign-in that gets this installation its
 worker key. Uses curl because Cloudflare blocks Python's own HTTP fingerprint."""
 import email.utils, errno, ipaddress, json, math, select, subprocess, sys, tempfile, time, urllib.request, urllib.parse, shutil, os, re, socket, threading, unicodedata, uuid, zipfile
 from datetime import datetime, timezone
 from pathlib import Path
-import curlshim
-import winpath
+try:
+    from . import curlshim, winpath
+except ImportError:  # run from inside engine/ (upstream main.py style)
+    import curlshim
+    import winpath
 # With SAVEGARAGE_HTTP=python (Save Garage for Android and for iPhone, which have no curl to run) curl's command lines
 # below are answered in this process by engine/curlshim.py, with the same output and exit codes; anywhere else this is
 # the subprocess module itself.
@@ -16,11 +22,12 @@ DEFAULT_SERVER = 'https://garlicsaves.com'
 # No worker key is built in. GarlicSaves authorises each installation with the user's own account (Garlic.sign_in);
 # engine/app.py keeps the key it gives in config.json in the data folder. For development and tests only, a key can
 # come from this environment variable instead.
-DEV_KEY_ENV = 'SAVEGARAGE_DEV_WORKER_KEY'
+DEV_KEY_ENV = 'GARLICSAVES_WORKER_KEY'
+INSTALL_ID_ENV = 'GARLICSAVES_INSTALLATION_ID'
 # The User-Agent of every request to GarlicSaves (GitHub #190: some networks get curl's own turned away). engine/app.py
 # puts the version in (user_agent()). Nothing about the user or the computer.
-PROJECT_URL = 'https://github.com/NotHGM/save-garage'
-USER_AGENT = 'SaveGarage (+%s)' % PROJECT_URL
+PROJECT_URL = 'https://github.com/algochad/pilgrim-garage'
+USER_AGENT = 'PilgrimGarage (+%s)' % PROJECT_URL
 NOWIN = 0x08000000 if os.name == 'nt' else 0
 # GarlicSaves takes at most so many jobs a minute from each worker key. A rate limit that comes without a Retry-After is
 # taken to last this many seconds.
@@ -39,7 +46,7 @@ INSTALL_HEADER = 'X-Installation-Id'
 CLIENT_HEADER = 'X-Client'
 
 # The sign-in: GarlicSaves' device authorisation, adapted from GarlicTransfer 0.4.0 (electron/device_auth.cjs, GPL-3.0).
-DEVICE_NAME = 'Save Garage'     # what GarlicSaves calls this installation: the app's name, nothing about the computer
+DEVICE_NAME = 'Pilgrim Garage'     # what GarlicSaves calls this installation: the app's name, nothing about the computer
 SIGNIN_LIMIT = 600              # seconds a sign-in waits for the user at most (less when its code expires sooner)
 SIGNIN_EVERY = 3                # the fewest seconds between two checks, whatever interval GarlicSaves asks for
 SIGNIN_SLOWER = 5               # seconds added to the interval each time GarlicSaves asks to slow down (HTTP 429)
@@ -76,7 +83,7 @@ def valid_key(v):
 def user_agent(version):
     """Save Garage's User-Agent for GarlicSaves: its name and version and where it comes from."""
     v = str(version or '')
-    return 'SaveGarage/%s (+%s)' % (v, PROJECT_URL) if re.fullmatch(r'[0-9A-Za-z.+-]{1,32}', v) else USER_AGENT
+    return 'PilgrimGarage/%s (+%s)' % (v, PROJECT_URL) if re.fullmatch(r'[0-9A-Za-z.+-]{1,32}', v) else USER_AGENT
 
 
 _PROXY_BAD = re.compile(r'[\s\x00-\x1f\x7f]')   # what curl's -x can't hold: any whitespace (inner) or a control character
@@ -1791,7 +1798,8 @@ class Garlic:
         """The CLIENT_HEADER line: 'X-Client: SaveGarage/<version>', taken from the User-Agent (user_agent()), or plain
         'SaveGarage' when the User-Agent carries no version."""
         name = str(self.user_agent or '').split(' ', 1)[0]
-        return '%s: %s' % (CLIENT_HEADER, name if re.fullmatch(r'SaveGarage/[0-9A-Za-z.+-]{1,32}', name) else 'SaveGarage')
+        return '%s: %s' % (CLIENT_HEADER, name if re.fullmatch(r'(?:PilgrimGarage|SaveGarage)/[0-9A-Za-z.+-]{1,32}', name)
+                           else 'PilgrimGarage')
 
     def reachable(self):
         """Whether GarlicSaves answers at all, for key_service_check and backend_reachable: a direct GET of its public

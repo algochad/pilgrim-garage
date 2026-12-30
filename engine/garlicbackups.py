@@ -10,7 +10,10 @@ import re
 import struct
 from urllib.parse import urlsplit
 
-import garlic
+try:
+    from . import garlic
+except ImportError:
+    import garlic
 
 MAX = 25_000_000_000
 PART = 32 * 1024 * 1024
