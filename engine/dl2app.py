@@ -42,7 +42,7 @@ UI_DIR = ROOT / 'ui'
 DL2_TITLES = {
     'PPSA02261': 'NA', 'PPSA02262': 'EU', 'PPSA04124': 'EU', 'PPSA04197': 'JP',
 }
-# DL2 + The Beast PS5 title IDs (Dying Light 1 is PC-only: PS5 runs the PS4 build).
+# DL2 + The Beast PS5 title IDs. DL1 and DL2 PS4 saves use the separate PS4 USB-pair flow.
 GAME_TITLES = gameformats.GAME_TITLES
 SUPPORTED_TITLES = set(GAME_TITLES)
 KNOWN_BAD_SEND = {'14.40'}        # send-back reported broken (Save Garage issue #126)
@@ -291,9 +291,15 @@ def _enrich_library(entries: list[dict[str, Any]] | None = None) -> list[dict[st
                             x['changes'] = saved
                     except (OSError, ValueError):
                         pass
+        elif x.get('source') == 'ps4':
+            x['groupKey'] = 'ps4|' + str(x.get('id') or '')
+            x['groupLabel'] = 'PS4 save · ' + ' · '.join(str(v) for v in (
+                x.get('gameName') or '', x.get('title') or '', x.get('progressFile') or '') if v)
+            x['isLatest'] = True
         else:
             x['groupKey'] = 'pc|' + str(x.get('id') or '')
-            x['groupLabel'] = 'PC save · ' + str(x.get('progressFile') or x.get('id') or '')
+            x['groupLabel'] = 'PC save · ' + ' · '.join(str(v) for v in (
+                x.get('gameName') or '', x.get('progressFile') or x.get('id') or '') if v)
             x['isLatest'] = True
         out.append(x)
     groups: dict[str, list[dict[str, Any]]] = {}
@@ -537,6 +543,8 @@ def default_state() -> dict[str, Any]:
         'pairing': {'running': False, 'status': 'unpaired', 'message': '', 'error': None},
         'download': {'running': False, 'stage': 'idle', 'message': '', 'needPower': False,
                      'entries': [], 'accounts': None, 'files': [], 'layout': None, 'error': None},
+        'ps4': {'running': False, 'stage': 'idle', 'message': '', 'error': None,
+                'files': [], 'sessionId': None},
         'open': None,
         'send': {'stage': 'idle', 'message': '', 'restoreMode': False, 'deleteConfirmed': False,
                  'encrypted': False, 'canStart': False, 'error': None, 'sessionId': None},
@@ -551,7 +559,7 @@ def default_state() -> dict[str, Any]:
 def what_leaves() -> list[dict[str, Any]]:
     return [
         {'dest': 'garlicsaves.com', 'what': 'Device sign-in (code/polling, installation name "Pilgrim Garage")'},
-        {'dest': 'garlicsaves.com', 'what': 'decrypt job: the encrypted PS5 save image and its sealed-key .bin companion'},
+        {'dest': 'garlicsaves.com', 'what': 'decrypt job: the encrypted PS5 save image (sdimg) or the PS4 save + sealed-key .bin pair'},
         {'dest': 'garlicsaves.com', 'what': 'ppr_derive job: the console\'s 16-byte client/server values'},
         {'dest': 'garlicsaves.com', 'what': 'encrypt/resign/createsave jobs: decrypted save files (with sce_sys/param.sfo) and the 16-hex PSN account ID'},
         {'dest': 'garlicsaves.com', 'what': 'Job status/result polling, recent jobs list, account check'},
@@ -602,6 +610,8 @@ def open_meta() -> dict[str, Any] | None:
         game = 'dl2'
     meta: dict[str, Any] = {
         'sessionId': sess.get('id'), 'source': sess.get('source'),
+        'platform': sess.get('platform') or ('ps4' if sess.get('source') == 'ps4' else ('ps5' if sess.get('source') == 'ps5' else 'pc')),
+        'accountId': sess.get('accountId'), 'title': sess.get('title'),
         'file': OPEN.get('progressRel'), 'name': Path(str(OPEN.get('progressRel') or '')).name,
         'game': game, 'gameName': gameformats.game_name(game), 'gameShort': gameformats.game_short(game),
         'version': s.version, 'parser': s.parser, 'gzipped': s.gzipped,
@@ -1414,6 +1424,50 @@ def open_save_from_session(entry: dict[str, Any], load_edited: bool = True) -> N
                              'restoreMode': False, 'deleteConfirmed': False, 'encrypted': False,
                              'canStart': False, 'error': None, 'sessionId': sid}
         return
+    if entry.get('source') == 'ps4':
+        rel = entry.get('progressFile')
+        if not rel:
+            raise AppError('unsupported_save_layout', 'This PS4 save has no recognised progress file')
+        edited = sess / 'edited' / rel
+        decrypted = sess / 'decrypted' / rel
+        path = edited if (load_edited and edited.is_file()) else decrypted
+        if not path.is_file():
+            raise AppError('not_found', 'The decrypted PS4 save file is missing; decrypt the pair again')
+        save = gameformats.loadSaveFile(path, game=entry.get('game'), title=entry.get('title'))
+        if load_edited and edited.is_file():
+            cj = sess / 'changes.json'
+            if cj.is_file():
+                try:
+                    saved = json.loads(cj.read_text(encoding='utf-8')).get('changes')
+                    if isinstance(saved, list):
+                        save.changes = saved
+                except (OSError, ValueError):
+                    pass
+        with LOCK:
+            OPEN['session'] = entry
+            OPEN['save'] = save
+            OPEN['progressRel'] = rel
+            STATE['open'] = open_meta()
+            STATE['stage'] = 'editing'
+            STATE['message'] = 'Editing %s' % rel
+            STATE['error'] = None
+            prepared = False
+            outp = sess / 'upload' / 'ps4'
+            if entry.get('ps4PreparedHash') and edited.is_file() and outp.is_dir():
+                try:
+                    prepared = entry.get('ps4PreparedHash') == _sha256_file(edited)
+                except OSError:
+                    prepared = False
+            files = sorted(p.name for p in outp.rglob('*') if p.is_file()) if outp.is_dir() else []
+            STATE['send'] = {
+                'stage': 'prepared' if prepared else 'idle', 'platform': 'ps4',
+                'message': ('Encrypted PS4 files are ready. Copy them back to your USB folder, then restore on the PS4.'
+                            if prepared else 'Save your edits, then prepare the encrypted PS4 files (1 GarlicSaves job).'),
+                'restoreMode': False, 'deleteConfirmed': False, 'encrypted': prepared,
+                'canStart': False, 'error': None, 'sessionId': sid, 'accountId': entry.get('accountId'),
+                'outputFiles': files,
+            }
+        return
     # PS5 session
     rel = entry.get('progressFile')
     if not rel:
@@ -1511,6 +1565,11 @@ def apply_open() -> Path:
             STATE['send'].update({'stage': 'idle', 'message': 'Edits saved. Prepare the encrypted save for your PS5.',
                                   'canStart': False, 'encrypted': False, 'error': None,
                                   'deleteConfirmed': False, 'restoreMode': False, 'sessionId': sid})
+        elif entry['source'] == 'ps4':
+            STATE['send'].update({'stage': 'idle', 'platform': 'ps4',
+                                  'message': 'Edits saved. Prepare the encrypted PS4 files for USB.',
+                                  'canStart': False, 'encrypted': False, 'error': None,
+                                  'deleteConfirmed': False, 'restoreMode': False, 'sessionId': sid})
         else:
             STATE['send'].update({'stage': 'applied', 'message': 'Edits saved. You can export the .sav.',
                                   'sessionId': sid, 'error': None})
@@ -1560,6 +1619,259 @@ def open_pc_bytes(name: str, data: bytes) -> dict[str, Any]:
                          'canStart': False, 'error': None, 'sessionId': sid}
     add_log('Opened PC save %s (%s, %s, %s)' % (name, getattr(save, 'game', 'dl2'), save.version, save.parser))
     return open_meta() or {}
+
+
+# --------------------------------------------------------------------------- PS4 saves
+
+def _valid_account_id(v: Any) -> str | None:
+    if isinstance(v, str) and re.fullmatch(r'[0-9a-fA-F]{16}', v.strip()):
+        return v.strip().lower()
+    return None
+
+
+def _ps4_incoming(token: str) -> Path:
+    return data_dir() / 'ps4-incoming' / token
+
+
+def ps4_upload(token: str, role: str, name: str, data: bytes) -> dict[str, Any]:
+    if role not in ('image', 'bin'):
+        raise AppError('bad_request', 'role must be image or bin')
+    if not data:
+        raise AppError('bad_request', 'empty file')
+    if len(data) > 512 * 1024 * 1024:
+        raise AppError('too_large', 'PS4 save file is too large (max 512 MB)')
+    if not re.fullmatch(r'[A-Za-z0-9_-]{6,64}', token or ''):
+        raise AppError('bad_request', 'invalid upload token')
+    d = _ps4_incoming(token)
+    d.mkdir(parents=True, exist_ok=True)
+    _atomic_write(d / role, data)
+    meta = _read_json(d / 'meta.json', {})
+    if not isinstance(meta, dict):
+        meta = {}
+    meta['imageName' if role == 'image' else 'binName'] = Path(str(name or '')).name or ('save' if role == 'image' else 'save.bin')
+    _write_json(d / 'meta.json', meta)
+    files = [p.name for p in d.iterdir() if p.name in ('image', 'bin')]
+    return {'token': token, 'role': role, 'size': len(data), 'files': files,
+            'imageName': meta.get('imageName'), 'binName': meta.get('binName')}
+
+
+def start_ps4_decrypt(token: str, account_id: Any = None) -> None:
+    with LOCK:
+        if STATE.get('ps4', {}).get('running'):
+            raise AppError('busy', 'A PS4 save is already being decrypted')
+        c = client()
+        if not c.signed_in:
+            raise AppError('not_signed_in', 'Sign in to GarlicSaves first (PS4 decrypt/encrypt run on GarlicSaves)')
+        d = _ps4_incoming(token)
+        if not (d / 'image').is_file() or not (d / 'bin').is_file():
+            raise AppError('ps4_files', 'Choose the PS4 save file and its matching .bin companion')
+        acc = _valid_account_id(account_id)
+        STATE['ps4'] = {'running': True, 'stage': 'decrypting', 'message': 'Uploading the PS4 save pair to GarlicSaves…',
+                        'error': None, 'files': [], 'sessionId': None}
+        STATE['error'] = None
+    threading.Thread(target=ps4_decrypt_job, args=(token, acc), daemon=True).start()
+
+
+def ps4_decrypt_job(token: str, account_id: str | None) -> None:
+    sess = None
+    try:
+        d = _ps4_incoming(token)
+        meta = _read_json(d / 'meta.json', {})
+        if not isinstance(meta, dict):
+            meta = {}
+        image_name = meta.get('imageName') or 'save'
+        bin_name = meta.get('binName') or (image_name + '.bin')
+        sid = _new_session_id('ps4')
+        sess = session_dir(sid)
+        orig = sess / 'original' / 'ps4'
+        orig.mkdir(parents=True, exist_ok=True)
+        img = orig / image_name
+        binp = orig / bin_name
+        _atomic_write(img, (d / 'image').read_bytes())
+        _atomic_write(binp, (d / 'bin').read_bytes())
+        shutil.rmtree(d, ignore_errors=True)
+        original_files = [
+            {'path': image_name, 'size': img.stat().st_size, 'sha256': _sha256_file(img)},
+            {'path': bin_name, 'size': binp.stat().st_size, 'sha256': _sha256_file(binp)},
+        ]
+        c = client()
+        with LOCK:
+            STATE['ps4'].update({'stage': 'decrypting', 'message': 'Decrypting on GarlicSaves…', 'sessionId': sid})
+        add_log('PS4: decrypting pair %s + %s' % (image_name, bin_name))
+        try_tmp = sess / 'decrypt-tmp'
+        if try_tmp.exists():
+            shutil.rmtree(try_tmp)
+        top = c.decryptImage(img, try_tmp, companion=binp, platform='ps4', timeout=20 * 60,
+                             on_status=lambda st: add_log('ps4 decrypt: %s' % st),
+                             on_progress=lambda info: _update_ps4_progress(info))
+        dec = sess / 'decrypted'
+        if dec.exists():
+            shutil.rmtree(dec)
+        if top.is_dir():
+            shutil.move(str(top), str(dec))
+            shutil.rmtree(try_tmp, ignore_errors=True)
+        else:
+            shutil.move(str(try_tmp), str(dec))
+        layout = inspect_decrypted(dec)
+        _write_json(sess / 'layout.json', layout)
+        param_fields = (layout.get('param') or {}).get('fields') or {}
+        acc = account_id or _valid_account_id(param_fields.get('ACCOUNT_ID')) or _valid_account_id(param_fields.get('account_id'))
+        title = (param_fields.get('TITLE_ID') or param_fields.get('TITLE') or '') if isinstance(param_fields, dict) else ''
+        candidates = [p for p in layout['progress'] if p.get('parsed')]
+        candidates.sort(key=lambda p: (p.get('parser') != 'rtti', -int(p.get('items') or 0), p.get('path') or ''))
+        progress = candidates[0] if candidates else None
+        game_key = (progress or {}).get('game')
+        if not game_key and isinstance(title, str):
+            game_key = {'CUSA': 'dl1'}.get(title[:4]) if title.startswith('CUSA') else None
+        entry_meta = {
+            'id': sid, 'source': 'ps4', 'platform': 'ps4',
+            'createdAt': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+            'game': game_key or 'dl1', 'gameName': gameformats.game_name(game_key or 'dl1'),
+            'title': title or None, 'titleRegion': None, 'owner': None, 'ownerName': None,
+            'accountId': acc, 'progressFile': progress['path'] if progress else None,
+            'version': progress.get('version') if progress else None,
+            'parser': progress.get('parser') if progress else None,
+            'gzip': progress.get('gzip') if progress else None,
+            'files': layout['files'], 'param': layout['param'], 'originalFiles': original_files,
+            'imageName': image_name, 'binName': bin_name,
+            'edited': False, 'status': 'downloaded' if progress else 'unsupported_layout', 'sentAt': None,
+        }
+        _write_json(sess / 'session.json', entry_meta)
+        library_update(entry_meta)
+        if not progress:
+            msg = 'Decrypted, but no Dying Light save file was found inside the PS4 pair.'
+            with LOCK:
+                STATE['ps4'] = {'running': False, 'stage': 'error', 'message': msg, 'error': msg,
+                                'files': layout['files'], 'sessionId': sid}
+                STATE['error'] = {'code': 'unsupported_save_layout', 'message': msg}
+            add_log('PS4 decrypt: ' + msg)
+            return
+        open_save_from_session(entry_meta, load_edited=False)
+        with LOCK:
+            STATE['ps4'] = {'running': False, 'stage': 'done',
+                            'message': 'PS4 save decrypted (%s). Edit it, then prepare for USB on Send back.'
+                                        % (gameformats.game_name(game_key or 'dl1')),
+                            'error': None, 'files': layout['files'], 'sessionId': sid}
+            STATE['message'] = 'PS4 save ready. You can edit it now.'
+        add_log('PS4 save decrypted: %s (%s)' % (entry_meta['progressFile'], entry_meta['gameName']))
+    except BaseException as e:
+        d = public_error(e)
+        msg = d.get('message') or 'PS4 decrypt failed'
+        with LOCK:
+            STATE['ps4'] = {'running': False, 'stage': 'error', 'message': msg, 'error': msg,
+                            'files': [], 'sessionId': None}
+            STATE['error'] = {'code': d.get('code') or 'ps4_failed', 'message': msg}
+        add_log('PS4 decrypt stopped: %s' % msg)
+
+
+def _update_ps4_progress(info: dict[str, Any]) -> None:
+    with LOCK:
+        ps = STATE.get('ps4')
+        if not ps:
+            return
+        st = info.get('status')
+        if st:
+            ps['message'] = 'GarlicSaves job: %s%s' % (
+                st, ' (queue position %s)' % info['position'] if info.get('position') is not None else '')
+        if info.get('sent') is not None and info.get('size'):
+            ps['message'] = 'Uploading to GarlicSaves: %d / %d bytes' % (info['sent'], info['size'])
+
+
+def start_ps4_prepare(sid: str, account_id: Any = None) -> None:
+    with LOCK:
+        if STATE.get('send', {}).get('stage') == 'preparing':
+            raise AppError('busy', 'A PS4 encrypt job is already running')
+        c = client()
+        if not c.signed_in:
+            raise AppError('not_signed_in', 'Sign in to GarlicSaves first')
+        entry = _session_info(sid)
+        if entry.get('source') != 'ps4':
+            raise AppError('bad_request', 'Not a PS4 save session')
+        acc = _valid_account_id(account_id) or _valid_account_id(entry.get('accountId'))
+        if not acc:
+            raise AppError('account_unknown',
+                           'Enter the 16-hex PS4 account ID (the folder name under PS4/SAVEDATA on the USB drive) to encrypt for.')
+        if acc != entry.get('accountId'):
+            entry['accountId'] = acc
+            _write_json(session_dir(sid) / 'session.json', entry)
+            lib = library_entry(sid) or dict(entry)
+            lib['accountId'] = acc
+            library_update(lib)
+        STATE['send'].update({'stage': 'preparing', 'platform': 'ps4', 'error': None, 'encrypted': False,
+                              'canStart': False, 'sessionId': sid, 'accountId': acc,
+                              'message': 'Encrypting the edited PS4 save on GarlicSaves…'})
+    threading.Thread(target=ps4_prepare_job, args=(sid, acc), daemon=True).start()
+
+
+def ps4_prepare_job(sid: str, account_id: str) -> None:
+    try:
+        entry = _session_info(sid)
+        sess = session_dir(sid)
+        rel = entry.get('progressFile')
+        if not rel:
+            raise AppError('not_found', 'No progress file in this PS4 session')
+        edited = sess / 'edited' / rel
+        if OPEN.get('save') is not None and OPEN['session'].get('id') == sid and OPEN['save'].modified():
+            edited = apply_open()
+        if not edited.is_file():
+            raise AppError('no_edits', 'Save your edits first (Edit → Save edits), then prepare again.')
+        dec = sess / 'decrypted' / rel
+        if not dec.is_file():
+            raise AppError('not_found', 'The decrypted PS4 file is missing')
+        if edited.read_bytes() == dec.read_bytes():
+            raise AppError('no_edits', 'No changes have been applied yet, so nothing was encrypted.')
+        work = sess / 'work' / ('ps4-' + secrets.token_hex(4))
+        if work.exists():
+            shutil.rmtree(work)
+        shutil.copytree(sess / 'decrypted', work)
+        target = work / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(edited, target)
+        out_dir = sess / 'upload' / 'ps4'
+        c = client()
+
+        def on_status(msg: str) -> None:
+            add_log('ps4 encrypt: %s' % msg)
+            with LOCK:
+                STATE['send']['message'] = 'GarlicSaves: %s' % str(msg)[:180]
+
+        files = c.encryptFilesToDir(work, account_id, out_dir, platform='ps4',
+                                    on_status=on_status, on_progress=lambda info: _update_send_progress(info),
+                                    timeout=20 * 60)
+        shutil.rmtree(work, ignore_errors=True)
+        names = [p.name for p in files]
+        info = _session_info(sid)
+        info.update({'edited': True, 'accountId': account_id,
+                     'updatedAt': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+                     'ps4PreparedHash': _sha256_file(edited),
+                     'ps4PreparedAt': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+                     'outputFiles': names, 'changes': list(OPEN['save'].changes) if OPEN.get('save') is not None and OPEN['session'].get('id') == sid else info.get('changes', [])})
+        _write_json(sess / 'session.json', info)
+        library_update(info)
+        with LOCK:
+            STATE['send'].update({
+                'stage': 'prepared', 'platform': 'ps4', 'encrypted': True, 'canStart': False,
+                'sessionId': sid, 'accountId': account_id, 'outputFiles': names, 'error': None,
+                'message': 'Encrypted PS4 files are ready: %s. Copy them back to your USB folder, then restore on the PS4.' % ', '.join(names),
+            })
+        add_log('PS4 encrypted files ready: %s' % ', '.join(names))
+    except BaseException as e:
+        d = public_error(e)
+        msg = d.get('message') or 'PS4 encrypt failed'
+        with LOCK:
+            STATE['send'].update({'stage': 'error', 'platform': 'ps4', 'error': msg, 'message': msg,
+                                  'encrypted': False, 'canStart': False})
+        add_log('PS4 encrypt stopped: %s' % msg)
+
+
+def _update_send_progress(info: dict[str, Any]) -> None:
+    with LOCK:
+        st = info.get('status')
+        if st:
+            STATE['send']['message'] = 'GarlicSaves job: %s%s' % (
+                st, ' (queue position %s)' % info['position'] if info.get('position') is not None else '')
+        if info.get('sent') is not None and info.get('size'):
+            STATE['send']['message'] = 'Uploading workspace: %d / %d bytes' % (info['sent'], info['size'])
 
 
 def save_state() -> dict[str, Any]:
@@ -2214,6 +2526,37 @@ class Handler(BaseHTTPRequestHandler):
                 body = self._json_body()
                 restore_originals(str(body.get('id') or ''))
                 self._json(200, snapshot())
+                return
+            if path == '/api/ps4/upload':
+                q = urllib.parse.parse_qs(parsed.query)
+                token = (q.get('token') or [''])[0]
+                role = (q.get('role') or [''])[0]
+                name = (q.get('name') or [''])[0]
+                data = self._body()
+                self._json(200, ps4_upload(token, role, name, data))
+                return
+            if path == '/api/ps4/start':
+                body = self._json_body()
+                start_ps4_decrypt(str(body.get('token') or ''), body.get('accountId'))
+                self._json(200, snapshot())
+                return
+            if path == '/api/ps4/prepare':
+                body = self._json_body()
+                sid = str(body.get('sessionId') or (OPEN.get('session') or {}).get('id') or '')
+                if not sid:
+                    raise AppError('bad_request', 'No PS4 save session is open')
+                start_ps4_prepare(sid, body.get('accountId'))
+                self._json(200, snapshot())
+                return
+            if path == '/api/ps4/open-result':
+                body = self._json_body()
+                sid = str(body.get('id') or (OPEN.get('session') or {}).get('id') or '')
+                folder = session_dir(sid) / 'upload' / 'ps4'
+                if not folder.is_dir():
+                    raise AppError('not_found', 'No encrypted PS4 output yet; prepare the save first')
+                if not open_folder(folder):
+                    raise AppError('open_failed', 'Could not open the folder; it is at %s' % folder)
+                self._json(200, {'opened': True, 'folder': str(folder)})
                 return
             if path == '/api/pc/open':
                 q = urllib.parse.parse_qs(parsed.query)

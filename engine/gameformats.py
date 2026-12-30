@@ -1,10 +1,10 @@
 """Multi-game save detection and dispatch (Dying Light 2, The Beast, Dying Light 1).
 
 Game support matrix (2026-12-31):
-  DL2    Dying Light 2: Stay Human    PS5 titles PPSA02261/02262/04124/04197 + PC .sav
-  Beast  Dying Light: The Beast       PS5 titles PPSA24002/24003/24202 + PC .sav
-  DL1    Dying Light (2015)           PC .sav only (PS5 runs the PS4 build; its PS4 save
-                                      format is not part of the PS5 Data Transfer flow)
+  DL2    Dying Light 2: Stay Human    PS5 PPSA02261/02262/04124/04197, PS4 CUSA USB pair, PC .sav
+  Beast  Dying Light: The Beast       PS5 PPSA24002/24003/24202 + PC .sav (no PS4 release)
+  DL1    Dying Light (2015)           PS4 CUSA USB pair (also used on PS5 via PS4 backwards
+                                      compatibility) + PC .sav
 
 Format references:
   * DL2/The Beast outer encoding: SteffenL/file-format-docs (gzip + CRC-64/WE SGDS/SGDD)

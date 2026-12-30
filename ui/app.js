@@ -142,7 +142,18 @@ function renderCurrent() {
 }
 
 /* ---------------------------------------------------------------- connect */
+function renderPs4Status() {
+  const el = $('#ps4-status');
+  if (!el) return;
+  const ps = state.ps4 || {};
+  let html = '';
+  if (ps.running) html += `<div class="callout">${esc(ps.message || 'Working…')}</div>`;
+  else if (ps.stage === 'done') html += `<div class="callout ok">${esc(ps.message || 'PS4 save ready.')}</div>`;
+  else if (ps.error) html += `<div class="callout danger">${esc(ps.error)}</div>`;
+  el.innerHTML = html;
+}
 function renderConnect() {
+  renderPs4Status();
   const box = $('#consoles');
   const cs = $('#connect-status');
   if (cs) cs.textContent = state.message || '';
@@ -565,6 +576,31 @@ function renderSend() {
     body.innerHTML = `<div class="panel"><p class="muted">${esc(t('send.openFirst'))}</p></div>`;
     return;
   }
+  if ((state.open && state.open.source === 'ps4') || s.platform === 'ps4') {
+    const acc = (state.open && state.open.accountId) || s.accountId || '';
+    const files = s.outputFiles || [];
+    let html = `<div class="callout"><b>PS4 save: encrypted files for USB</b><br>Your PS4 reads the save from a USB drive pair (save file + .bin). This page encrypts the edited save on GarlicSaves (1 job) for your PS4 account.</div>`;
+    html += `<div class="row"><label>PS4 account ID (16 hex) <input id="ps4-send-account" type="text" maxlength="16" value="${esc(acc)}" placeholder="account id"></label>
+      <button id="btn-ps4-prepare" class="primary" ${s.stage === 'preparing' ? 'disabled' : ''}>${esc(s.stage === 'preparing' ? 'Encrypting…' : 'Prepare encrypted PS4 files (1 GarlicSaves job)')}</button></div>`;
+    html += `<div class="panel"><p>${esc(s.message || '')}</p>${s.error ? `<div class="callout danger">${esc(s.error)}</div>` : ''}</div>`;
+    if (s.encrypted && files.length) {
+      html += `<div class="callout ok"><b>Encrypted PS4 files ready:</b> ${esc(files.join(', '))}</div>
+        <ol><li>Open the output folder and copy both files into your USB folder <code>PS4/SAVEDATA/&lt;account&gt;/&lt;CUSA title&gt;/</code>, replacing the old files (keep a backup of the original pair).</li>
+        <li>Safely eject the USB drive, plug it into the PS4, then go to Settings → Application Saved Data Management → Saved Data on USB Storage Device → Copy to System Storage → pick the game and confirm.</li>
+        <li>Launch the game and load your save to verify the edit.</li></ol>
+        <div class="row"><button id="btn-ps4-open-result">Open output folder</button></div>`;
+    }
+    html += `<div class="log-box">${esc((state.logs || []).slice(-20).join('\n'))}</div>`;
+    body.innerHTML = html;
+    const prep = $('#btn-ps4-prepare');
+    if (prep) prep.onclick = async () => {
+      const acct = ($('#ps4-send-account') || {}).value || '';
+      try { state = await postJSON('/api/ps4/prepare', {sessionId: s.sessionId, accountId: acct.trim()}); renderSend(); } catch (e) {}
+    };
+    const of = $('#btn-ps4-open-result');
+    if (of) of.onclick = async () => { try { const r = await api('/api/ps4/open-result', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id: s.sessionId})}); toast('Folder: ' + r.folder); } catch (e) {} };
+    return;
+  }
   const restore = !!s.restoreMode;
   let html = '';
   if (s.firmwareBad) html += `<div class="callout danger">${esc(t('send.firmwareBad'))}</div>`;
@@ -789,6 +825,30 @@ function bindGlobal() {
   };
   $('#btn-pick-pc').onclick = () => $('#file-pc').click();
   $('#file-pc').onchange = (e) => openPcFile(e.target.files[0]);
+  const ps4Btn = $('#btn-ps4-start');
+  if (ps4Btn) ps4Btn.onclick = async () => {
+    const img = $('#file-ps4-image').files[0];
+    const bin = $('#file-ps4-bin').files[0];
+    if (!img || !bin) { toast('Choose the PS4 save file and its .bin companion'); return; }
+    const token = (Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
+    ps4Btn.disabled = true;
+    try {
+      const up = async (role, f) => {
+        const r = await fetch(`/api/ps4/upload?token=${encodeURIComponent(token)}&role=${role}&name=${encodeURIComponent(f.name)}`,
+          {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: f});
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.message || j.error || 'upload failed');
+        return j;
+      };
+      await up('image', img);
+      await up('bin', bin);
+      const acct = ($('#ps4-account') || {}).value || '';
+      state = await postJSON('/api/ps4/start', {token, accountId: acct.trim()});
+      renderCurrent();
+    } catch (e) {
+      showGlobalError('ps4_upload', e.message || 'Upload failed');
+    } finally { ps4Btn.disabled = false; }
+  };
   const dz = $('#dropzone');
   ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('over'); }));
   ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over'); }));
@@ -810,6 +870,16 @@ function bindGlobal() {
           const v = parseInt(inp.value, 10);
           if (!Number.isNaN(v) && v !== sk.value) {
             saveState = await postJSON('/api/save/skill', {kind: sk.kind, name: sk.name, value: v});
+          }
+        }
+        // Apply pending generic fields (The Beast / Dying Light 1)
+        for (const tr of $$('#edit-body tr[data-path]')) {
+          const fp = tr.dataset.path;
+          const cur = (saveState.save.fields || []).find(x => x.path === fp);
+          if (!cur) continue;
+          const val = Number((tr.querySelector('.f-value') || {}).value);
+          if (!Number.isNaN(val) && val !== cur.value) {
+            saveState = await postJSON('/api/save/field', {path: fp, value: val});
           }
         }
         // Apply pending Traversal/Combat progression inputs
@@ -850,7 +920,7 @@ function bindGlobal() {
       state = await api('/api/state');
       renderEdit();
       toast('Edits saved (' + ((saveState.open && saveState.open.changes) || 0) + ' change(s))');
-      if (state.open && state.open.source === 'ps5') go('send');
+      if (state.open && ['ps5', 'ps4'].includes(state.open.source)) go('send');
     } catch (e) {}
   };
   $('#btn-undo').onclick = async () => {
@@ -891,6 +961,9 @@ async function poll() {
     if (prevStage !== undefined && prevStage !== state.stage) {
       if (state.stage === 'signed_in' && (screen === 'signin')) { /* stay; user clicks Pair */ }
       if (state.stage === 'paired' && screen === 'pair') renderCurrent();
+    }
+    if (state.ps4 && state.ps4.stage === 'done' && screen === 'connect' && state.open && state.open.source === 'ps4') {
+      go('edit');
     }
   } catch (e) {}
   setTimeout(poll, 1100);

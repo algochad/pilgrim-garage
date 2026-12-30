@@ -360,16 +360,21 @@ class GarlicClient:
     # ---- high-level flows ---------------------------------------------------
     def decryptImage(self, image_path: str | Path, out_dir: str | Path,
                      companion: str | Path | None = None, *,
-                     on_status=None, on_progress=None, stop=None, timeout: float | None = None,
+                     platform: str = 'ps5', on_status=None, on_progress=None, stop=None,
+                     timeout: float | None = None,
                      on_job: Callable[[str], None] | None = None) -> Path:
         """Decrypt an image (+ optional sealed-key .bin companion) and extract the ZIP into out_dir.
 
+        platform 'ps5' (sdimg file) or 'ps4' (save image + its .bin companion).
         Returns the top-level extracted folder. Safe against zip bombs and path traversal.
         """
         files = [Path(image_path)]
         if companion is not None:
             files.append(Path(companion))
-        jid = self.submitJob('decrypt', files, {}, on_status=on_status, on_progress=on_progress, stop=stop)
+        params: dict[str, Any] = {}
+        if platform != 'ps5':
+            params['platform'] = platform
+        jid = self.submitJob('decrypt', files, params, on_status=on_status, on_progress=on_progress, stop=stop)
         if on_job:
             on_job(jid)
         self.pollJob(jid, on_status=on_status, on_progress=on_progress, stop=stop, timeout=timeout)
@@ -383,15 +388,58 @@ class GarlicClient:
             shutil.rmtree(tmpd, ignore_errors=True)
 
     def encryptFiles(self, files: Any, account_id: str, out_image: str | Path, *,
+                     platform: str = 'ps5',
                      on_status=None, on_progress=None, stop=None, timeout: float | None = None,
                      on_job: Callable[[str], None] | None = None) -> Path:
-        """Encrypt decrypted save files (or a ZIP, including sce_sys/param.sfo) for account_id into out_image."""
-        jid = self.submitJob('encrypt', files, {'account_id': _check_account(account_id)},
+        """Encrypt decrypted save files (or a ZIP, including sce_sys/param.sfo) for account_id into out_image.
+
+        PS5 returns one encrypted image. For PS4 use encryptFilesToDir (save + .bin pair).
+        """
+        params: dict[str, Any] = {'account_id': _check_account(account_id)}
+        if platform != 'ps5':
+            params['platform'] = platform
+        jid = self.submitJob('encrypt', files, params,
                              on_status=on_status, on_progress=on_progress, stop=stop)
         if on_job:
             on_job(jid)
         self.pollJob(jid, on_status=on_status, on_progress=on_progress, stop=stop, timeout=timeout)
+        if platform != 'ps5':
+            raise GarlicClientError('PS4 encrypt returns multiple files; use encryptFilesToDir')
         return self._single_image_result('encrypt', jid, Path(out_image), stop=stop, on_status=on_status)
+
+    def encryptFilesToDir(self, files: Any, account_id: str, out_dir: str | Path, *,
+                          platform: str = 'ps4',
+                          on_status=None, on_progress=None, stop=None, timeout: float | None = None,
+                          on_job: Callable[[str], None] | None = None) -> list[Path]:
+        """Encrypt and extract every result file (PS4 save + .bin sealed key) into out_dir."""
+        params: dict[str, Any] = {'account_id': _check_account(account_id), 'platform': platform}
+        jid = self.submitJob('encrypt', files, params,
+                             on_status=on_status, on_progress=on_progress, stop=stop)
+        if on_job:
+            on_job(jid)
+        self.pollJob(jid, on_status=on_status, on_progress=on_progress, stop=stop, timeout=timeout)
+        out = Path(out_dir)
+        if out.exists():
+            shutil.rmtree(out, ignore_errors=True)
+        out.mkdir(parents=True, exist_ok=True)
+        tmpd = Path(tempfile.mkdtemp(prefix='pilgrim-enc-'))
+        try:
+            z = self.downloadResult(jid, tmpd / 'result.zip', stop=stop, on_status=on_status)
+            top = _extract_zip_safe(z, tmpd / 'x')
+            src = top if top.is_dir() else (tmpd / 'x')
+            got: list[Path] = []
+            for p in sorted(src.rglob('*')):
+                if p.is_file():
+                    rel = p.relative_to(src)
+                    dest = out / rel
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(p, dest)
+                    got.append(dest)
+            if not got:
+                raise garlic.BadResult('encrypt result is empty')
+            return got
+        finally:
+            shutil.rmtree(tmpd, ignore_errors=True)
 
     def resignImage(self, image_path: str | Path, account_id: str, out_image: str | Path, *,
                     on_status=None, on_progress=None, stop=None, timeout: float | None = None,

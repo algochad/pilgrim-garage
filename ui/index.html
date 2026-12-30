@@ -40,6 +40,19 @@
           <input id="file-pc" type="file" accept=".sav" class="hidden">
         </div>
       </div>
+      <div class="panel">
+        <h3>PS4 save from USB (Dying Light 2, The Beast, Dying Light 1)</h3>
+        <p class="muted">On the PS4: Settings → Application Saved Data Management → Saved Data in System Storage → Copy to USB Storage Device. On the USB drive, open PS4/SAVEDATA/&lt;account&gt;/&lt;CUSA title&gt;/ and choose the save file and its matching .bin companion. Decrypt/encrypt use GarlicSaves (PS4 mode).</p>
+        <div class="row">
+          <label>Save file <input id="file-ps4-image" type="file"></label>
+          <label>.bin companion <input id="file-ps4-bin" type="file"></label>
+        </div>
+        <div class="row">
+          <label>PS4 account ID (16 hex, optional if in param.sfo) <input id="ps4-account" type="text" maxlength="16" placeholder="e.g. 1a2b3c4d5e6f7a8b"></label>
+          <button id="btn-ps4-start" class="primary">Decrypt &amp; open PS4 save (1 GarlicSaves job)</button>
+        </div>
+        <div id="ps4-status" class="muted"></div>
+      </div>
     </section>
 
     <section id="screen-signin" class="screen hidden">

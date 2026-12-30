@@ -3,18 +3,48 @@
 Added 2026-12-31. The app detects the game from the save contents and, for PS5 downloads, from
 the title ID in the Data Transfer catalogue.
 
-| Game | Platform | Parser | Status |
+| Game | Platforms supported | Parser | Status |
 |---|---|---|---|
-| Dying Light 2: Stay Human | PS5 (PPSA02261/02262/04124/04197), PC `.sav` | `dl2` (dl2save + dl2rtti) | Full editor; PS5 round trip verified in game (item counts) |
-| Dying Light: The Beast | PS5 (PPSA24002 NA, PPSA24003/PPSA24202 EU), PC `.sav` | `sgd-beast` (sgdsave.py) | Generic SGD object parser + readable inventory/skills/money; synthetic round-trip tests pass; **not yet verified with a real Beast save or in game** |
-| Dying Light (2015) | PC `.sav` only | `dl1` (dl1save.py) | Money, skill trees (every stored copy) + experience, weapon condition/rounds, item counts, ammo; synthetic round-trip tests pass; **not verified in game** |
+| Dying Light 2: Stay Human | PS5 (`PPSA02261/02262/04124/04197`), PS4 (`CUSA12555/12584/25227/28617/28743` via USB pair), PC `.sav` | `dl2` (dl2save + dl2rtti) | Full editor; PS5 round trip verified in game (item counts); PS4 pair flow implemented, not yet run on hardware |
+| Dying Light: The Beast | PS5 (`PPSA24002` NA, `PPSA24003`/`PPSA24202` EU), PC `.sav` | `sgd-beast` (sgdsave.py) | Generic SGD object parser + readable inventory/skills/money; synthetic round-trip tests pass; **not yet verified with a real Beast save or in game**. **No PS4 version exists** — Techland cancelled the PS4/Xbox One release |
+| Dying Light (2015) | PS4 USB pair (`CUSA00050/00078/01090/01466/03991` etc.), PS5 via PS4 backwards-compatible save, PC `.sav` | `dl1` (dl1save.py) | Money, skill trees (every stored copy) + experience, weapon condition/rounds, item counts, ammo; synthetic round-trip tests pass; **not verified in game** |
 
-## Why Dying Light 1 is PC-only
+## Platform coverage note
 
-Dying Light 1 on PS5 runs the PS4 build and stores a PS4-format save. The PS5 Data Transfer
-workflow here (PS5 `sdimg_DATA` workspace, GarlicSaves PS5 decrypt/encrypt) targets native PS5
-saves. Dying Light 1 PC saves are gzip-compressed files in the user's Dying Light profile
-(`save_*.sav` / `save_coop_*.sav`); open them with **Connect → Or open a PC .sav file**.
+- **The Beast** is PS5 + PC only (no PS4 build was released).
+- **Dying Light 1** has no native PS5 save; the PS5 plays the PS4 build, so its save is handled by
+  the **PS4 USB pair** flow (and PC `.sav`).
+- **Dying Light 2** has native PS5, PS4 and PC versions; all three are handled.
+
+## PS4 flow (USB pair + GarlicSaves PS4)
+
+PS4 saves are a pair: the encrypted save image plus a matching `.bin` sealed-key companion.
+There is no network Data Transfer for PS4. The workflow is:
+
+1. **On the PS4**: Settings → Application Saved Data Management → Saved Data in System Storage →
+   Copy to USB Storage Device → choose the game → copy.
+2. **On the PC**: the USB drive contains
+   `PS4/SAVEDATA/<16-hex account>/<CUSA title>/` with the save file and its `.bin` companion.
+   In the app **Connect → PS4 save from USB**, pick both files (and optionally the 16-hex account
+   ID — read from `sce_sys/param.sfo` when present).
+3. The app uploads the pair to GarlicSaves `decrypt` with `platform=ps4`, stores the untouched
+   original pair under `library/<session>/original/ps4/`, decrypts, detects the game and opens
+   the editor.
+4. Edit, **Save edits**, then **Send back → Prepare encrypted PS4 files** (`encrypt` job with
+   `platform=ps4`, `account_id`). GarlicSaves returns the encrypted save **and** the new `.bin`.
+5. Copy both output files back into the same `PS4/SAVEDATA/<account>/<CUSA>/` folder on the USB
+   drive (keep the original pair as backup), eject safely, plug into the PS4, then
+   **Settings → Application Saved Data Management → Saved Data on USB Storage Device → Copy to
+   System Storage** → the game → confirm overwrite.
+6. Launch the game and load the save.
+
+The prepared PS4 output is reused while the edited save is unchanged (`ps4PreparedHash`); a new
+edit requires one new GarlicSaves encrypt job.
+
+## PC flow
+
+PC saves are opened directly with **Connect → Or open a PC .sav file** (no network). Dying Light 1
+PC saves are gzip files `save_*.sav` / `save_coop_*.sav`; DL2/The Beast use `save_main_0.sav`.
 
 ## Repositories researched
 

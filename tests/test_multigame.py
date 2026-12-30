@@ -281,3 +281,111 @@ def test_app_pc_open_dl1_and_beast_field_editing(app):
     assert ss['open']['crcOk'] is True
     st, ss = _post(base, '/api/save/apply', {})
     assert st == 200 and ss['open']['modified'] is True
+
+
+class _FakePs4Client:
+    signed_in = True
+    username = 'tester'
+    key_source = 'test'
+    g = None
+
+    def __init__(self, decrypted: bytes):
+        self.decrypted = decrypted
+        self.calls = []
+
+    def decryptImage(self, image_path, out_dir, companion=None, platform='ps5', **kw):
+        self.calls.append(('decrypt', str(image_path), str(companion), platform))
+        assert platform == 'ps4' and companion is not None
+        top = Path(out_dir) / 'decrypted-root'
+        top.mkdir(parents=True, exist_ok=True)
+        (top / 'save_0.sav').write_bytes(self.decrypted)
+        return top
+
+    def encryptFilesToDir(self, files, account_id, out_dir, platform='ps4', **kw):
+        self.calls.append(('encrypt', account_id, platform))
+        out_dir = Path(out_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / 'save_0.sav').write_bytes(b'encrypted-image')
+        (out_dir / 'save_0.sav.bin').write_bytes(b'sealed-key')
+        return sorted(out_dir.iterdir())
+
+
+def test_ps4_pair_decrypt_edit_encrypt_flow(app):
+    base, data = app
+    fake = _FakePs4Client(gzip.compress(make_dl1(), mtime=0))
+    dl2app.CLIENT['c'] = fake
+    token = 'tokentest1'
+    st, r1 = _post(base, f'/api/ps4/upload?token={token}&role=image&name=save_0.sav', raw=b'IMAGE')
+    assert st == 200 and r1['role'] == 'image'
+    st, r2 = _post(base, f'/api/ps4/upload?token={token}&role=bin&name=save_0.sav.bin', raw=b'BIN')
+    assert st == 200 and r2['role'] == 'bin'
+    st, res = _post(base, '/api/ps4/start', {'token': token, 'accountId': '0011223344556677'})
+    assert st == 200, res
+    import time
+    for _ in range(100):
+        with urllib.request.urlopen(base + '/api/state', timeout=10) as r:
+            stt = json.loads(r.read())
+        if not stt['ps4']['running']:
+            break
+        time.sleep(0.05)
+    assert stt['ps4']['stage'] == 'done', stt['ps4']
+    assert stt['open']['source'] == 'ps4' and stt['open']['game'] == 'dl1'
+    assert stt['open']['accountId'] == '0011223344556677'
+    sid = stt['open']['sessionId']
+    sess = data / 'library' / sid
+    assert (sess / 'original' / 'ps4' / 'save_0.sav').read_bytes() == b'IMAGE'
+    assert (sess / 'original' / 'ps4' / 'save_0.sav.bin').read_bytes() == b'BIN'
+    assert fake.calls[0][3] == 'ps4'
+
+    st, ss = _post(base, '/api/save/field', {'path': 'Player/Money', 'value': 4242})
+    assert st == 200, ss
+    st, ss = _post(base, '/api/save/apply', {})
+    assert st == 200 and ss['open']['modified'] is True
+    st, res = _post(base, '/api/ps4/prepare', {'sessionId': sid, 'accountId': '0011223344556677'})
+    assert st == 200, res
+    for _ in range(100):
+        with urllib.request.urlopen(base + '/api/state', timeout=10) as r:
+            stt = json.loads(r.read())
+        if stt['send']['stage'] != 'preparing':
+            break
+        time.sleep(0.05)
+    assert stt['send']['stage'] == 'prepared', stt['send']
+    assert stt['send']['platform'] == 'ps4' and stt['send']['encrypted'] is True
+    assert set(stt['send']['outputFiles']) == {'save_0.sav', 'save_0.sav.bin'}
+    assert fake.calls[-1] == ('encrypt', '0011223344556677', 'ps4')
+    # reopening the library session reuses the prepared output
+    st, res = _post(base, '/api/library/load', {'id': sid})
+    assert st == 200 and res['send']['stage'] == 'prepared' and res['send']['platform'] == 'ps4'
+
+
+def test_ps4_prepare_requires_account_and_edits(app):
+    base, data = app
+    fake = _FakePs4Client(gzip.compress(make_sgd(), mtime=0))
+    dl2app.CLIENT['c'] = fake
+    token = 'tokentest2'
+    _post(base, f'/api/ps4/upload?token={token}&role=image&name=save_main_0.sav', raw=b'IMG')
+    _post(base, f'/api/ps4/upload?token={token}&role=bin&name=save_main_0.sav.bin', raw=b'BIN')
+    st, _ = _post(base, '/api/ps4/start', {'token': token})
+    import time
+    for _ in range(100):
+        with urllib.request.urlopen(base + '/api/state', timeout=10) as r:
+            stt = json.loads(r.read())
+        if not stt['ps4']['running']:
+            break
+        time.sleep(0.05)
+    assert stt['ps4']['stage'] == 'done' and stt['open']['game'] == 'beast'
+    sid = stt['open']['sessionId']
+    st, err = _post(base, '/api/ps4/prepare', {'sessionId': sid})
+    assert st == 400 and err['error'] == 'account_unknown'
+    st, ss = _post(base, '/api/save/field', {'path': 'Player/Cash', 'value': 777})
+    assert st == 200, ss
+    st, ss = _post(base, '/api/save/apply', {})
+    st, res = _post(base, '/api/ps4/prepare', {'sessionId': sid, 'accountId': '0011223344556677'})
+    assert st == 200, res
+    for _ in range(100):
+        with urllib.request.urlopen(base + '/api/state', timeout=10) as r:
+            stt = json.loads(r.read())
+        if stt['send']['stage'] != 'preparing':
+            break
+        time.sleep(0.05)
+    assert stt['send']['stage'] == 'prepared' and stt['send']['encrypted'] is True

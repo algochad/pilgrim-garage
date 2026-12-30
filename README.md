@@ -1,9 +1,12 @@
 # Pilgrim Garage
 
 A free, open-source desktop app for editing your own **Dying Light 2: Stay Human**,
-**Dying Light: The Beast** (PS5 + PC) and **Dying Light 1** (PC `.sav`) saves. Retail,
-non-jailbroken PS5 support uses Data Transfer and GarlicSaves — no jailbreak, no homebrew,
-nothing installed on the console — plus an offline PC `.sav` mode that shares the same core.
+**Dying Light: The Beast** (PS5 + PC; no PS4 version exists) and **Dying Light 1** saves.
+Retail, non-jailbroken consoles are supported:
+- **PS5**: Data Transfer + GarlicSaves (no jailbreak, no homebrew, nothing installed on the console).
+- **PS4**: copy the save to USB, decrypt/encrypt the save + `.bin` pair with GarlicSaves, copy back to USB.
+- **PC**: offline `.sav` editing with zero network calls.
+Dying Light 1 on PS5 runs the PS4 build, so its save uses the PS4 USB-pair flow.
 
 > This is a modified version of [Save Garage](https://github.com/NotHGM/save-garage) by NotHGM,
 > adapted for Dying Light 2 and renamed Pilgrim Garage. It is not the official Save Garage and is
@@ -41,10 +44,11 @@ implemented and unit/mock-tested, but **no retail PS5 round trip has been verifi
 ### Supported identifiers
 
 - PS5 title IDs: `PPSA02261` (NA), `PPSA02262` (EU), `PPSA04124` (EU), `PPSA04197` (JP).
-- PS5 The Beast title IDs: `PPSA24002` (NA), `PPSA24003` / `PPSA24202` (EU).
+- PS5 The Beast title IDs: `PPSA24002` (NA), `PPSA24003` / `PPSA24202` (EU). The Beast has no PS4 release.
+- PS4 title IDs (detected from decrypted `param.sfo`/contents): DL2 `CUSA12555/12584/25227/28617/28743`;
+  DL1 `CUSA00050/00078/01090/01466/03991` etc.
 - PC saves: Dying Light 2 / The Beast `save_main_0.sav` (gzip); Dying Light 1 `save_*.sav`.
-  Dying Light 1 on PS5 runs the PS4 build, so DL1 support here is PC `.sav` only.
-- Multi-game formats and limits: `docs/multi-game.md`.
+- Multi-game formats, PS4 USB flow and limits: `docs/multi-game.md`.
 - PS5 system software: transfer transport tested by Save Garage on 14.23; hardware-3 consoles
   (Pro/Slim) ask for IPv6 data (enable IPv6 on the PC adapter); 14.40 send-back is refused with
   an explanation.

@@ -122,5 +122,7 @@ The format handling for these games was written with reference to:
 
 PS5 support notes:
 - Dying Light: The Beast PS5 title IDs recognised: PPSA24002 (NA), PPSA24003 / PPSA24202 (EU).
-- Dying Light 1 on PS5 runs the PS4 build; its PS4 save format is NOT part of the PS5 Data
-  Transfer flow. Dying Light 1 support is therefore PC .sav only.
+  The Beast has no PS4 release (the PS4/Xbox One versions were cancelled).
+- PS4 saves (Dying Light 1, Dying Light 2) are supported through GarlicSaves PS4 decrypt/encrypt
+  with the save + matching .bin USB pair; Dying Light 1 on PS5 plays the PS4 build, so it uses
+  the same PS4 flow. The Beast and Dying Light 2 also support native PS5 Data Transfer and PC.
