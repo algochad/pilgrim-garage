@@ -424,7 +424,20 @@ function renderSend() {
   const sendBtn = $('#btn-send');
   if (chk && sendBtn) {
     const update = () => { sendBtn.disabled = !(chk.checked && s.canStart); };
-    chk.onchange = update; update();
+    chk.onchange = async () => {
+      const want = chk.checked;
+      s.deleteConfirmed = want;
+      update();
+      try {
+        state = await postJSON('/api/send/confirm', {deleteConfirmed: want});
+        renderSend();
+      } catch (e) {
+        s.deleteConfirmed = !want;
+        chk.checked = !want;
+        update();
+      }
+    };
+    update();
     sendBtn.onclick = async () => {
       if (!chk.checked) { toast('Confirm the PS5 save is deleted first'); return; }
       try { state = await postJSON('/api/send/start', {deleteConfirmed: true}); renderSend(); } catch (e) {}

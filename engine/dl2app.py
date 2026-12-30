@@ -1211,6 +1211,38 @@ def _library_session_entry(sid: str) -> dict[str, Any]:
     return e
 
 
+def _prepared_image(sess: Path, entry: dict[str, Any], edited: Path) -> Path | None:
+    """Return upload/encrypted.img only if it was prepared from the current edited file.
+
+    Lets the app reuse the GarlicSaves encrypt result across Prepare clicks and restarts
+    instead of spending another GarlicSaves job.  A save edited after Prepare has a
+    different sha256, so its stale image is rejected.
+    """
+    img = sess / 'upload' / 'encrypted.img'
+    if not img.is_file() or not edited.is_file():
+        return None
+    cur = _sha256_file(edited)
+    stored = entry.get('preparedHash')
+    if stored:
+        return img if stored == cur else None
+    # Prepared image from before preparedHash existed: adopt it when it is not older
+    # than the edited file, then record the hash for all future opening/prepare calls.
+    try:
+        if img.stat().st_mtime + 1.0 < edited.stat().st_mtime:
+            return None
+    except OSError:
+        return None
+    sid = str(entry.get('id') or '')
+    if sid:
+        info = _session_info(sid)
+        info['preparedHash'] = cur
+        _write_json(session_dir(sid) / 'session.json', info)
+        lib = library_entry(sid) or dict(entry)
+        lib['preparedHash'] = cur
+        library_update(lib)
+    return img
+
+
 def open_save_from_session(entry: dict[str, Any], load_edited: bool = True) -> None:
     sid = entry['id']
     sess = session_dir(sid)
@@ -1268,12 +1300,22 @@ def open_save_from_session(entry: dict[str, Any], load_edited: bool = True) -> N
         STATE['error'] = None
         fw = (entry.get('console') or {}).get('firmware')
         can_prepare = bool(entry.get('accountId') and entry.get('imageFile'))
-        STATE['send'] = {'stage': 'idle',
-                         'message': 'Apply your edits, then prepare the encrypted save for your PS5.',
-                         'restoreMode': False, 'deleteConfirmed': False, 'encrypted': False,
-                         'canStart': False, 'error': None, 'sessionId': sid,
-                         'firmwareBad': firmware_bad(fw),
-                         'canPrepare': can_prepare}
+        prepared = _prepared_image(sess, entry, edited if edited.is_file() else decrypted)
+        if prepared is not None:
+            STATE['send'] = {'stage': 'prepared',
+                             'message': 'Encrypted replacement is ready (reusing the prepared GarlicSaves image). '
+                                        'DELETE the Dying Light 2 save on your PS5 first, then send.',
+                             'restoreMode': False, 'deleteConfirmed': False, 'encrypted': True,
+                             'canStart': True, 'error': None, 'sessionId': sid,
+                             'firmwareBad': firmware_bad(fw),
+                             'canPrepare': can_prepare}
+        else:
+            STATE['send'] = {'stage': 'idle',
+                             'message': 'Apply your edits, then prepare the encrypted save for your PS5.',
+                             'restoreMode': False, 'deleteConfirmed': False, 'encrypted': False,
+                             'canStart': False, 'error': None, 'sessionId': sid,
+                             'firmwareBad': firmware_bad(fw),
+                             'canPrepare': can_prepare}
     if not entry.get('accountId'):
         add_log('Warning: no PSN account ID found in the transfer metadata for this download; encrypt cannot run.')
 
@@ -1408,6 +1450,19 @@ def send_prepare_job(sid: str) -> None:
         sess = session_dir(sid)
         rel = entry.get('progressFile')
         edited = sess / 'edited' / rel
+        pending = (OPEN.get('save') is not None and OPEN['session'].get('id') == sid
+                   and OPEN['save'].modified())
+        if not pending and _prepared_image(sess, entry, edited) is not None:
+            with LOCK:
+                STATE['send'].update({
+                    'stage': 'prepared', 'encrypted': True, 'canStart': True, 'deleteConfirmed': False,
+                    'message': 'Encrypted replacement is ready (reusing the prepared GarlicSaves image). '
+                               'DELETE the Dying Light 2 save on your PS5 first, then send.',
+                    'error': None, 'sessionId': sid, 'restoreMode': False})
+                STATE['stage'] = 'send_ready'
+                STATE['error'] = None
+            add_log('Reusing prepared encrypted save for %s (no new GarlicSaves job)' % rel)
+            return
         if not edited.is_file():
             # auto-apply if there are unsaved changes in the open editor
             if OPEN.get('save') is not None and OPEN['session'].get('id') == sid and OPEN['save'].modified():
@@ -1459,10 +1514,13 @@ def send_prepare_job(sid: str) -> None:
                              on_progress=on_progress, timeout=20 * 60)
         shutil.rmtree(work, ignore_errors=True)
         info = _session_info(sid)
-        info.update({'encryptedImage': str(img.relative_to(sess)), 'preparedAt': datetime.now(timezone.utc).isoformat(timespec='seconds')})
+        prepared_hash = _sha256_file(edited)
+        info.update({'encryptedImage': str(img.relative_to(sess)), 'preparedAt': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+                     'preparedHash': prepared_hash})
         _write_json(sess / 'session.json', info)
         lib_entry = library_entry(sid) or {}
-        lib_entry.update({'encryptedImage': info['encryptedImage'], 'preparedAt': info['preparedAt']})
+        lib_entry.update({'encryptedImage': info['encryptedImage'], 'preparedAt': info['preparedAt'],
+                          'preparedHash': prepared_hash})
         library_update(lib_entry)
         with LOCK:
             STATE['send'].update({
@@ -1490,6 +1548,21 @@ def start_send_prepare() -> None:
         sid = entry['id']
         if STATE.get('send', {}).get('stage') == 'preparing':
             raise AppError('busy', 'Already preparing the encrypted save')
+        sess = session_dir(sid)
+        rel = entry.get('progressFile')
+        edited = sess / 'edited' / rel
+        pending = OPEN.get('save') is not None and OPEN['save'].modified()
+        if not pending and _prepared_image(sess, entry, edited) is not None:
+            STATE['send'].update({
+                'stage': 'prepared', 'encrypted': True, 'canStart': True, 'deleteConfirmed': False,
+                'message': 'Encrypted replacement is ready (reusing the prepared GarlicSaves image). '
+                           'DELETE the Dying Light 2 save on your PS5 first, then send.',
+                'error': None, 'sessionId': sid, 'restoreMode': False})
+            STATE['stage'] = 'send_ready'
+            STATE['error'] = None
+            STATE['message'] = 'Encrypted replacement is ready.'
+            add_log('Reusing prepared encrypted save for %s (no new GarlicSaves job)' % rel)
+            return
         check_ports()
         CANCEL.clear()
         STATE['error'] = None
@@ -2018,6 +2091,20 @@ class Handler(BaseHTTPRequestHandler):
                 body = self._json_body()
                 apply_open()
                 self._json(200, save_state())
+                return
+            if path == '/api/send/confirm':
+                body = self._json_body()
+                want = body.get('deleteConfirmed') is True
+                with LOCK:
+                    s = STATE.get('send') or {}
+                    if not s.get('sessionId'):
+                        raise AppError('bad_request', 'Nothing is ready to send')
+                    if s.get('stage') in ('sending', 'preparing'):
+                        raise AppError('busy', 'A transfer is already running')
+                    if want and not s.get('canStart'):
+                        raise AppError('not_prepared', 'Prepare the encrypted save first')
+                    s['deleteConfirmed'] = want
+                self._json(200, snapshot())
                 return
             if path == '/api/send/prepare':
                 body = self._json_body()

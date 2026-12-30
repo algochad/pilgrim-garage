@@ -341,3 +341,35 @@ def test_stale_error_is_cleared_when_edit_is_saved(app):
     assert st == 200, res
     st, _h, js = get(base, '/api/state')
     assert json.loads(js)['error'] is None
+
+
+def test_send_confirm_persists_and_prepared_image_reuse(app):
+    import hashlib, os
+    base, data = app
+    dl2app.STATE['send'] = {'stage': 'prepared', 'canStart': True, 'deleteConfirmed': False, 'sessionId': 'sid-x'}
+    st, res = post_json(base, '/api/send/confirm', {'deleteConfirmed': True})
+    assert st == 200, res
+    st, _h, js = get(base, '/api/state')
+    assert json.loads(js)['send']['deleteConfirmed'] is True
+    st, res = post_json(base, '/api/send/confirm', {'deleteConfirmed': False})
+    assert st == 200 and res['send']['deleteConfirmed'] is False
+
+    sid = '20260102-000000'
+    sess = data / 'library' / sid
+    edited = sess / 'edited' / 'sdimg_DATA' / 'save_main_0.sav'
+    img = sess / 'upload' / 'encrypted.img'
+    edited.parent.mkdir(parents=True)
+    img.parent.mkdir(parents=True)
+    edited.write_bytes(b'edited-v1')
+    img.write_bytes(b'encrypted-bytes')
+    os.utime(edited, (1000, 1000))
+    os.utime(img, (2000, 2000))          # legacy prepared image newer than edited file
+    entry = {'id': sid, 'source': 'ps5', 'imageFile': 'sdimg_DATA', 'progressFile': 'sdimg_DATA/save_main_0.sav'}
+    dl2app._write_json(sess / 'session.json', entry)
+    dl2app.library_update(entry)
+    assert dl2app._prepared_image(sess, entry, edited) == img
+    lib = dl2app.library_entry(sid)
+    assert lib['preparedHash'] == hashlib.sha256(b'edited-v1').hexdigest()
+    # editing the save afterwards invalidates the old encrypted image (must re-prepare)
+    edited.write_bytes(b'edited-v2')
+    assert dl2app._prepared_image(sess, lib, edited) is None
