@@ -55,6 +55,7 @@ CLIENT: dict[str, Any] = {'c': None}
 RELAY: dict[str, Any] = {'r': None}
 PROC: dict[str, Any] = {'p': None}
 CANCEL = threading.Event()
+SEND_RATE_LIMIT: dict[str, Any] = {'msg': None}
 CHOICE = {'event': threading.Event(), 'owner': None, 'title': None}
 OPEN: dict[str, Any] = {'session': None, 'save': None}
 RESTORE: dict[str, Any] = {'sessionId': None}
@@ -137,14 +138,43 @@ def client() -> GarlicClient:
     return CLIENT['c']
 
 
+def _relay_log(m: Any) -> None:
+    msg = str(m)
+    add_log('[keys] ' + msg)
+    if 'rate limited by GarlicSaves' not in msg:
+        return
+    with LOCK:
+        sending = (STATE.get('send') or {}).get('stage') in ('sending', 'preparing')
+        if sending:
+            SEND_RATE_LIMIT['msg'] = msg
+            STATE['send']['message'] = 'GarlicSaves rate-limited the key service; stopping this transfer…'
+    p = PROC.get('p')
+    if sending and p is not None and p.poll() is None:
+        try:
+            p.terminate()
+        except OSError:
+            pass
+
+
+def _rate_limit_text(msg: str) -> str:
+    m = re.search(r'retry after (\d+)\s*s', msg or '')
+    extra = ''
+    if m:
+        secs = int(m.group(1))
+        hours, rem = divmod(secs, 3600)
+        mins = rem // 60
+        extra = ' GarlicSaves says try again in about %d h %d min.' % (hours, mins) if hours else ' GarlicSaves says try again in about %d min.' % max(1, mins)
+    return ('GarlicSaves rate-limited the key service during the transfer, so the PS5 did not receive the save.'
+            + extra + ' Wait until then, then click Send save to PS5 again — the prepared save is reused, no new Prepare/encrypt needed.')
+
+
 def get_relay() -> garlic.OracleRelay:
     c = client()
     if not c.signed_in:
         raise AppError('not_signed_in', 'Sign in to GarlicSaves first')
     with LOCK:
         if RELAY['r'] is None:
-            RELAY['r'] = garlic.OracleRelay(c.g, log=lambda m: add_log('[keys] ' + str(m)),
-                                            wait=lambda: 90)
+            RELAY['r'] = garlic.OracleRelay(c.g, log=_relay_log, wait=lambda: 90)
         return RELAY['r']
 
 
@@ -1665,6 +1695,8 @@ def send_job(sid: str, restore_mode: bool) -> None:
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                              encoding='utf-8', errors='replace')
         PROC['p'] = p
+        with LOCK:
+            SEND_RATE_LIMIT['msg'] = None
         files_done = 0
         completed = False
         rate_limited = False
@@ -1676,6 +1708,7 @@ def send_job(sid: str, restore_mode: bool) -> None:
             if 'rate limited by GarlicSaves' in line:
                 rate_limited = True
                 with LOCK:
+                    SEND_RATE_LIMIT['msg'] = line
                     STATE['send']['message'] = 'GarlicSaves rate-limited the key service; stopping this transfer…'
                 try:
                     p.terminate()
@@ -1686,6 +1719,9 @@ def send_job(sid: str, restore_mode: bool) -> None:
                     except OSError:
                         pass
                 break
+            with LOCK:
+                if SEND_RATE_LIMIT.get('msg') and not rate_limited:
+                    rate_limited = True
             if 'GFP5 file complete' in line:
                 files_done += 1
                 with LOCK:
@@ -1711,10 +1747,10 @@ def send_job(sid: str, restore_mode: bool) -> None:
         PROC['p'] = None
         if CANCEL.is_set():
             raise AppError('cancelled', 'Send back cancelled')
-        if rate_limited:
-            raise AppError('rate_limited',
-                           'GarlicSaves rate-limited the key service during the transfer, so the PS5 did not receive the save. '
-                           'Wait a few minutes, then click Send save to PS5 again — the prepared save is reused, no new Prepare/encrypt needed.')
+        with LOCK:
+            rl_msg = SEND_RATE_LIMIT.get('msg')
+        if rl_msg or rate_limited:
+            raise AppError('rate_limited', _rate_limit_text(str(rl_msg or '')))
         if not completed and rc != 0:
             raise AppError('send_failed', 'The transfer tool ended with code %d; see the log.' % rc)
         with LOCK:

@@ -432,6 +432,7 @@ def test_progression_endpoint_edits_inhibitors(app):
     assert st == 400 and 'level must be 1..157' in err['message']
 
 
-def test_send_rate_limit_is_detected_in_log_line():
-    src = open('engine/dl2app.py', encoding='utf-8').read()
-    assert "rate limited by GarlicSaves" in src and "rate_limited" in src
+def test_rate_limit_text_includes_retry_window():
+    t = dl2app._rate_limit_text('[keys] Key service: rate limited by GarlicSaves (retry after 37309 s; free_ppr_network_limit)')
+    assert '10 h 21 min' in t and 'prepared save is reused' in t
+    assert 'Wait until then' in dl2app._rate_limit_text('rate limited by GarlicSaves')
