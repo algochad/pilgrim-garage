@@ -392,3 +392,11 @@ def test_progression_endpoint_edits_traversal_and_combat(app):
     assert ss['open']['changes'] >= 2
     st, err = post_json(base, '/api/save/progression', {'name': 'Traversal', 'level': 99, 'points': 0})
     assert st == 400 and ('level must be 1..25' in err['message'])
+
+
+def test_send_transfer_completion_detection():
+    waiting = '[tcp] waiting for the next command connection on 1004'
+    assert dl2app.send_transfer_complete(0, waiting) is False      # pre-transfer metadata phase
+    assert dl2app.send_transfer_complete(2, waiting) is True        # after save files reached PS5
+    assert dl2app.send_transfer_complete(2, '[data] GFP5 chunk id=50') is False
+    assert dl2app.send_transfer_complete(1, '[cmd] session ended: closed') is True

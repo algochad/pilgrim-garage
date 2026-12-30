@@ -1583,6 +1583,20 @@ def _upload_metadata(up: Path, lib: Path, owner: str, uname: str, entry_id: int)
     return out_db, out_manifest
 
 
+def send_transfer_complete(files_done: int, line: str) -> bool:
+    """True once the PS5 has received at least one save file and the source is idle again.
+
+    dt_source keeps listening for another command connection even after the PS5 finishes
+    (its final 0xb3/0x94 exchange is followed by "[tcp] waiting for the next command
+    connection on 1004"), so without this the send job would wait forever and never record
+    sentAt / let the UI show Sent.
+    """
+    if files_done <= 0:
+        return False
+    return ('[tcp] waiting for the next command connection' in line
+            or '[cmd] session ended' in line)
+
+
 def send_job(sid: str, restore_mode: bool) -> None:
     p = None
     try:
@@ -1652,6 +1666,7 @@ def send_job(sid: str, restore_mode: bool) -> None:
                              encoding='utf-8', errors='replace')
         PROC['p'] = p
         files_done = 0
+        completed = False
         for raw in p.stdout:  # type: ignore[union-attr]
             line = raw.rstrip()
             if not line:
@@ -1667,11 +1682,22 @@ def send_job(sid: str, restore_mode: bool) -> None:
             elif 'connection from' in line or '[data] connection' in line:
                 with LOCK:
                     STATE['send']['message'] = 'PS5 connected; sending your save. Do not press the power button.'
+            if send_transfer_complete(files_done, line):
+                completed = True
+                try:
+                    p.terminate()
+                    p.wait(timeout=5)
+                except Exception:
+                    try:
+                        p.kill()
+                    except OSError:
+                        pass
+                break
         rc = p.wait()
         PROC['p'] = None
         if CANCEL.is_set():
             raise AppError('cancelled', 'Send back cancelled')
-        if rc != 0:
+        if not completed and rc != 0:
             raise AppError('send_failed', 'The transfer tool ended with code %d; see the log.' % rc)
         with LOCK:
             STATE['send'].update({'stage': 'sent', 'canStart': False, 'deleteConfirmed': True,

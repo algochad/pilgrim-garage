@@ -1,14 +1,15 @@
 # PS5 round-trip log
 
 Every real hardware attempt is recorded here with firmware, date, app version, what was tried and
-what was observed. **No hardware test has run yet in this build** (no PS5/save/GarlicSaves account
-was reachable); nothing below is claimed as verified.
+what was observed. First real round trip completed on 2026-12-30 (PS5-994, firmware 14.42): edited
+save sent back and loaded in Dying Light 2; item amount edit confirmed in game.
 
 ## Hardware attempts
 
 | # | Date | Console / firmware | Step (Connect / Sign in / Pair / Download / Edit / Send) | Expected | Observed | Log / evidence (no secrets) |
 |---|---|---|---|---|---|---|
-| 1 | 2026-12-30 | PS5-994 / 14.42 (`14420001`) | Connect → Sign in → Pair → Download → Edit/Prepare | real download + decrypt | Connect found PS5 via unicast sweep; Pair needed Linux unprivileged ports (`ip_unprivileged_port_start=1004`) and ufw allow TCP 1004-1005/UDP 1006; Pair and Download succeeded; decrypt produced `sdimg_DATA/.../save_main_0.sav` (gzip, Patch31_v142, RTTI) | docs/dl2-ps5-layout.md; session 20261230-220547. Send-back/in-game result pending |
+| 1 | 2026-12-30 | PS5-994 / 14.42 (`14420001`) | Connect → Sign in → Pair → Download → Edit/Prepare | real download + decrypt | Connect found PS5 via unicast sweep; Pair needed Linux unprivileged ports (`ip_unprivileged_port_start=1004`) and ufw allow TCP 1004-1005/UDP 1006; Pair and Download succeeded; decrypt produced `sdimg_DATA/.../save_main_0.sav` (gzip, Patch31_v142, RTTI) | docs/dl2-ps5-layout.md; session 20261230-220547 |
+| 2 | 2026-12-30 | PS5-994 / 14.42 (`14420001`) | Edit (5 item amounts) → Prepare → delete PS5 save → Send back | edited save loads on PS5 | Send sent both 20 MiB files (`sdimg_DATA`, `sdimg_sce_bu_DATA`) after PS5 Data Transfer picked "User Data" only; console restarted; **in-game verified: miscellaneous item count 1 → 999 as set**; app did not mark sentAt because `dt_source` waits for a next command connection after the final `0xb3`/`0x94` exchange (fixed: `send_transfer_complete`) | app.log 22:37–22:41 UTC+8; upload/encrypted.img hash `0d5d9f65…`; session 20261230-220547 |
 
 ## In-game verification checklist (to fill after a real send-back)
 
@@ -26,3 +27,19 @@ was reachable); nothing below is claimed as verified.
    e. inner file layout delta vs PC `.sav` (RTTI fields/markers).
 8. Firmware: 14.40 has a reported send-back problem (Echo `0x92` body 4000000; Save Garage issue #126,
    `docs/transfer-network.md`); the app refuses send-back on 14.40. Record firmware for every attempt.
+
+
+## Result (2026-12-30)
+
+- Edit read by game: item amount/count `Valuable_Smartphone` 1 → 999 (miscellaneous/valuables row);
+  the PS5 loaded the sent save and showed the edited count. CRC64 recomputation, gzip framing and
+  the encrypt input set (`sdimg_DATA/` workspace with `sce_sys/param.sfo`) were accepted by the game.
+- PS5 send-back UI: on the "Select data to transfer" screen tick **User Data** only; leave **Console
+  Settings** unticked; **Games and Apps** is greyed out (the PC source only offers save data).
+- Reuse for later rounds: the library keeps `original/` (untouched encrypted download), `decrypted/`
+  (layout), `edited/` (last edited save + changes.json) and `upload/encrypted.img` with `preparedHash`.
+  Selecting the save in Saved Saves → Edit loads `edited/` so it can be edited again and re-sent; if
+  the edited file is unchanged the prepared image is reused without another GarlicSaves encrypt job,
+  and any new edit changes the hash so Prepare runs exactly one new encrypt job.
+- Still to test: **Put the originals back**, progression edit (Traversal/Combat buckets) in game,
+  skill edits, item ID swap, multiple send rounds.
