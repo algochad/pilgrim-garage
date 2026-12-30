@@ -308,19 +308,74 @@ def _sweep(timeout: float = 1.5) -> list[dict[str, Any]]:
     return list(found.values())
 
 
-def discover_consoles(timeout: float = 2.2) -> list[dict[str, Any]]:
+def probe_host(host: str, timeout: float = 1.5) -> dict[str, Any] | None:
+    """Send SRCH directly to one PS5 address and return its parsed answer, or None."""
     sys.path.insert(0, str(VENDOR))
     try:
-        from poc.dt_discovery import discover_routes
-        routes = _local_ipv4_routes()
-        consoles = discover_routes(routes, timeout, port=DEFAULT_PORTS['discovery'])
+        from poc.dt_discovery import SRCH, parse_response
+    except Exception:
+        return None
     finally:
         try:
             sys.path.remove(str(VENDOR))
         except ValueError:
             pass
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.settimeout(timeout)
+        s.sendto(SRCH, (host, DEFAULT_PORTS['discovery']))
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            try:
+                data, addr = s.recvfrom(4096)
+            except socket.timeout:
+                break
+            except OSError:
+                break
+            if addr[0] == host and data.startswith(b'HTTP/1.1'):
+                return parse_response(data, addr)
+    finally:
+        s.close()
+    return None
+
+
+def _remembered_hosts() -> list[str]:
+    out: list[str] = []
+    con = CONFIG.get('console')
+    if isinstance(con, dict) and isinstance(con.get('host'), str):
+        out.append(con['host'])
+    cur = STATE.get('console')
+    if isinstance(cur, dict) and isinstance(cur.get('host'), str):
+        out.append(cur['host'])
+    return list(dict.fromkeys(out))
+
+
+def discover_consoles(timeout: float = 2.0) -> list[dict[str, Any]]:
+    """Find PS5 consoles: probe the last known console first (fast unicast), then UDP 1006 broadcast,
+    then a unicast /24 sweep twice if needed (many Wi-Fi networks drop broadcasts)."""
+    consoles: list[dict[str, Any]] = []
+    # 1. Fast path: the console we used before (if it is still on the same IP)
+    for host in _remembered_hosts():
+        hit = probe_host(host, 1.2)
+        if hit:
+            consoles = [hit]
+            break
     if not consoles:
-        consoles = _sweep(1.5)
+        sys.path.insert(0, str(VENDOR))
+        try:
+            from poc.dt_discovery import discover_routes
+            consoles = discover_routes(_local_ipv4_routes(), timeout, port=DEFAULT_PORTS['discovery'])
+        except Exception:
+            consoles = []
+        finally:
+            try:
+                sys.path.remove(str(VENDOR))
+            except ValueError:
+                pass
+    if not consoles:
+        consoles = _sweep(2.2)
+    if not consoles:
+        consoles = _sweep(2.2)
     out = []
     seen = set()
     for c in consoles:
@@ -1679,10 +1734,12 @@ class Handler(BaseHTTPRequestHandler):
         path = parsed.path
         try:
             if path == '/api/discover':
+                found = discover_consoles()
                 with LOCK:
-                    STATE['consoles'] = discover_consoles()
-                    STATE['stage'] = 'console_found' if STATE['consoles'] else 'idle'
-                    STATE['message'] = ('Found %d console(s).' % len(STATE['consoles'])) if STATE['consoles'] else 'No PS5 answered.'
+                    STATE['consoles'] = found
+                    STATE['stage'] = 'console_found' if found else 'idle'
+                    STATE['message'] = ('Found %d console(s).' % len(found)) if found else 'No PS5 answered.'
+                add_log('Discovery: %s' % (', '.join('%s at %s (%s)' % (c.get('name'), c.get('host'), c.get('firmwareDisplay')) for c in found) if found else 'no PS5 answered'))
                 self._json(200, snapshot())
                 return
             if path == '/api/select-console':
@@ -1696,6 +1753,8 @@ class Handler(BaseHTTPRequestHandler):
                     STATE['stage'] = 'paired' if valid_prefix(match) else 'console_selected'
                     STATE['message'] = ('Paired with %s.' if valid_prefix(match) else 'Selected %s.') % (match.get('name') or host)
                     STATE['error'] = None
+                    CONFIG['console'] = {k: match.get(k) for k in ('host', 'name', 'type', 'hostId', 'firmware')}
+                save_config()
                 self._json(200, snapshot())
                 return
             if path == '/api/signin/start':
