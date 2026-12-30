@@ -43,36 +43,70 @@ implemented and unit/mock-tested, but **no retail PS5 round trip has been verifi
   (Pro/Slim) ask for IPv6 data (enable IPv6 on the PC adapter); 14.40 send-back is refused with
   an explanation.
 
-## Install and run
+## Install and run (Linux)
 
-### From source
-
-Requires Python 3.12+ and `curl` (for GarlicSaves requests); Linux/macOS/Windows.
+Requires Python 3.12+ and `curl` (for GarlicSaves requests) when running from source. The
+packaged Linux app is a self-contained PyInstaller one-folder build; no admin rights are needed.
 
 ```bash
+# from source
 uv venv .venv --python 3.12
 uv pip install --python .venv/bin/python -r requirements.txt
-.venv/bin/python -m engine.dl2app          # opens http://127.0.0.1:7283/
-# or: .venv/bin/python -m engine.dl2 app --port 7283
+scripts/run_linux.sh                 # opens http://127.0.0.1:7283/
+# or: .venv/bin/python -m engine.dl2app
+#     .venv/bin/python -m engine.dl2 app --port 7283
+
+# build the Linux app (PyInstaller one-folder + tar.gz)
+bash scripts/build_linux.sh          # -> dist/PilgrimGarage/ and dist/PilgrimGarage-linux-x64.tar.gz
+
+# install for the current user (launcher + icon + ~/.local/bin/pilgrim-garage)
+bash scripts/install_linux.sh
+pilgrim-garage                       # or pick "Pilgrim Garage" in the app launcher
 ```
 
-No admin rights are needed. PS5 discovery needs inbound firewall access on the local subnet:
-**TCP 1004** (control), **TCP 1005** (data), **UDP 1006** (discovery). Allow them manually in your
-firewall for the Private/local profile; on Windows also turn on **Network discovery** and
-**File and printer sharing** for Private networks. Enable IPv6 on the adapter connected to the
-PS5. The app never asks for admin rights and never edits firewall rules.
+PS5 discovery needs inbound firewall access on the local subnet: **TCP 1004** (control), **TCP
+1005** (data), **UDP 1006** (discovery). Allow them manually for the local network zone, e.g. with
+ufw: `ufw allow from <your-LAN-subnet> to any port 1004:1005 proto tcp` and
+`ufw allow from <your-LAN-subnet> to any port 1006 proto udp` (nftables/firewalld equivalent
+otherwise). Enable IPv6 on the adapter connected to the PS5. The app never asks for admin rights
+and never edits firewall rules.
 
-### Installers (unsigned)
+## Connect to GarlicSaves
 
-Build scripts use PyInstaller and our DL2-themed icons (`assets/`):
+GarlicSaves (https://garlicsaves.com) is the free service that decrypts/encrypts PS5 save images on
+real worker consoles and derives the PS5 Data Transfer keys (`ppr_derive`) used for pairing and
+send-back. Pilgrim Garage signs in to **GarlicSaves only** — never to PSN.
 
-- **Windows (primary)**: `scripts\build_windows.bat` → `dist\PilgrimGarage\PilgrimGarage.exe`;
-  optional installer via Inno Setup: compile `scripts/installer_windows.iss` (per-user install,
-  `PrivilegesRequired=lowest`). Unsigned: SmartScreen may show "Windows protected your PC" →
-  **More info → Run anyway**.
-- **macOS**: `scripts/build_macos.sh` → `dist/PilgrimGarage.app`. Unsigned: right-click → **Open**;
-  allow **Local Network** in Privacy & Security (needed for PS5 discovery).
-- **Linux**: `scripts/build_linux.sh` → `dist/PilgrimGarage/` + tar.gz.
+1. Create a free GarlicSaves account at https://garlicsaves.com (in your browser) if you do not
+   have one.
+2. In Pilgrim Garage open **2 · Sign in** (or run `python -m engine.garlic_cli login`).
+3. Click **Sign in** / run login. The app asks GarlicSaves for a device code and shows a short
+   code (e.g. `ABCD-EFGH`) and the `https://garlicsaves.com` link.
+4. Open the link in your browser, sign in to GarlicSaves, enter the code, and approve the
+   installation. Keep the app window open; it polls automatically and then shows
+   **"Signed in as &lt;username&gt;"**.
+5. Optional: click **Test connection to GarlicSaves** on the Sign in screen (or run
+   `python -m engine.garlic_cli whoami`). The test calls public `/api/v1/stats` with no key and no
+   save upload; it confirms `https://garlicsaves.com` is reachable from this machine.
+
+What is stored: the worker key + installation ID + username, in the OS keychain when available
+(`keyring`, or Linux Secret Service via `secret-tool`); if neither is available, a private file
+`<data>/credential.json` (mode 600) is used. Remove it any time with **Sign out** on the Sign in
+screen / **Remove GarlicSaves credential** on Safety, or `python -m engine.garlic_cli logout`.
+For development, `GARLICSAVES_WORKER_KEY` and `GARLICSAVES_INSTALLATION_ID` override stored
+credentials; `GARLICSAVES_SERVER` points the client at another compatible server.
+
+Notes:
+- No PSN password, 2FA code or PSN cookie is ever requested, handled or stored. The PSN account ID
+  used for encrypt/resign comes from the save image / transfer metadata (16 hex).
+- Sign-in is required before **Pair** and **Download** because both need `ppr_derive` keys from
+  GarlicSaves.
+- Free GarlicSaves jobs run on community volunteer consoles and can wait in a queue; a Priority
+  account is optional and not required.
+- If sign-in says unreachable/unavailable: check internet access, proxy/VPN/firewall, and that
+  the computer clock is correct; `curl -sS https://garlicsaves.com/api/v1/stats` should answer.
+  `403 key_in_use`/disabled means sign out and sign in again. Rate limits (429) are waited out
+  automatically using `Retry-After`.
 
 ## Command line (offline core + GarlicSaves)
 
@@ -120,8 +154,8 @@ the local network:
 
 Secrets — `worker_key`, `job_token`, signed result URLs — are never printed to logs, CLI output or
 the UI (`describe_error` / `GarlicClient._sanitize` / `garlic.scrub_net` scrub them). The
-credential is stored in the OS keychain when available (`keyring` module, macOS Keychain, Linux
-Secret Service, Windows DPAPI) with a mode-600 private-file fallback. For development,
+credential is stored in the OS keychain when available (Linux Secret Service via `secret-tool`,
+or the `keyring` module) with a mode-600 private-file fallback `<data>/credential.json`. For development,
 `GARLICSAVES_WORKER_KEY` and `GARLICSAVES_INSTALLATION_ID` override storage;
 `GARLICSAVES_SERVER` and `PILGRIM_DATA` override the server and data folder.
 
@@ -188,6 +222,8 @@ GARLICSAVES_LIVE_TEST=1 .venv/bin/python -m pytest tests/test_garlic.py::test_li
   untouched originals, library reload, guard errors.
 - `tests/test_fuzz.py` — random/truncated/mutated inputs never crash or hang.
 - CI (`.github/workflows/ci.yml`): lint/compile, all tests, and a PyInstaller Linux static build.
+- Linux build verified locally: `bash scripts/build_linux.sh` → `dist/PilgrimGarage/PilgrimGarage`
+  serves the UI/API.
 
 Human checklist: `TESTING.md`.
 
@@ -203,7 +239,7 @@ vendor/dl2-save-editor/  MIT parser reference + IDs + 3 sample saves (test fixtu
 assets/            Pilgrim Garage icons (not GTA/Save Garage artwork)
 docs/              architecture, app-design, dl2-save-format, dl2-ps5-layout, open-questions,
                    garlicsaves-api, ps5-roundtrip-log, transfer-network (Save Garage)
-scripts/           build_linux.sh, build_macos.sh, build_windows.bat, installer_windows.iss
+scripts/           build_linux.sh, install_linux.sh, run_linux.sh
 tests/             pytest suites (no hardware required)
 reference/         gitignored read-only upstream clones (not shipped)
 ```

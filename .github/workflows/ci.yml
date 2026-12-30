@@ -17,7 +17,7 @@ jobs:
       - name: Lint (compile all Python, check shell scripts)
         run: |
           python -m compileall -q engine pilgrim_garage.py
-          bash -n scripts/build_linux.sh scripts/build_macos.sh
+          bash -n scripts/build_linux.sh scripts/run_linux.sh scripts/install_linux.sh
       - name: Unit + mock + app + fuzz tests (no external network)
         run: python -m pytest tests/test_dl2save.py tests/test_garlic.py tests/test_app.py tests/test_fuzz.py -q
   build-linux:

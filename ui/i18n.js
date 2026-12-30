@@ -21,7 +21,8 @@ window.I18N = {
       title: 'Sign in to GarlicSaves',
       help: 'Pilgrim Garage uses GarlicSaves to decrypt and re-encrypt PS5 saves on real worker consoles. It never asks for your PSN password, 2FA code or PSN cookies.',
       start: 'Sign in', code: 'Enter this code on garlicsaves.com:', link: 'Open garlicsaves.com', waiting: 'Waiting for approval…',
-      signedIn: 'Signed in as', signOut: 'Sign out (remove credential)', denied: 'Sign-in was denied.', expired: 'The code expired. Ask for a new one.', rate: 'GarlicSaves asked to slow down. Please wait and try again.'
+      signedIn: 'Signed in as', signOut: 'Sign out (remove credential)', denied: 'Sign-in was denied.', expired: 'The code expired. Ask for a new one.', rate: 'GarlicSaves asked to slow down. Please wait and try again.',
+      check: 'Test connection to GarlicSaves', checking: 'Checking garlicsaves.com…', checkOk: 'GarlicSaves is reachable (public stats; no key sent).', checkFail: 'Could not reach GarlicSaves:', stats: 'Public stats'
     },
     pair: {
       title: 'Pair with your PS5 (once per console)',

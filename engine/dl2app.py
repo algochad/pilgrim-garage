@@ -354,6 +354,7 @@ def default_state() -> dict[str, Any]:
         'send': {'stage': 'idle', 'message': '', 'restoreMode': False, 'deleteConfirmed': False,
                  'encrypted': False, 'canStart': False, 'error': None, 'sessionId': None},
         'library': [], 'firmwareWarning': None,
+        'garlicsaves': {'ok': None, 'message': '', 'stats': None, 'checkedAt': None},
         'logs': list(LOG_LINES)[-120:],
         'whatLeaves': what_leaves(),
         'credits': credits_line(),
@@ -1740,6 +1741,25 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/download/choose':
                 body = self._json_body()
                 choose_account(body.get('owner'), body.get('title'))
+                self._json(200, snapshot())
+                return
+            if path == '/api/garlicsaves/check':
+                self._body()
+                try:
+                    st = client().stats()
+                    with LOCK:
+                        STATE['garlicsaves'] = {
+                            'ok': True, 'stats': st, 'checkedAt': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+                            'message': 'GarlicSaves answered.',
+                        }
+                except BaseException as e:
+                    d = public_error(e)
+                    with LOCK:
+                        STATE['garlicsaves'] = {
+                            'ok': False, 'stats': None, 'checkedAt': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+                            'message': d.get('message') or d.get('code') or 'GarlicSaves did not answer',
+                            'error': d,
+                        }
                 self._json(200, snapshot())
                 return
             if path == '/api/library/load':

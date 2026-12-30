@@ -67,9 +67,9 @@ English strings live in one i18n table (`engine/i18n.py`, `ui/i18n.js`) **[infer
   search from the PS5 reached this computer" (UDP 1006 blocked/AP isolation)
   (`dt_pair.py:543-548`, `docs/transfer-network.md:43`).
 - Paired state: shows firmware and "Forget pairing".
-- Firewall helper on Windows (`engine/winfirewall.py`): when rules missing, offer "Allow Pilgrim
-  Garage through Windows Firewall" (UAC prompt); manual instructions otherwise
-  (`docs/transfer-network.md:5-27`).
+- Firewall: Linux app ships manual instructions for TCP 1004-1005 / UDP 1006 on the local
+  subnet (no admin-rights helper; see README/TESTING); Windows notes from
+  `docs/transfer-network.md:5-27` remain as cross-platform background only.
 
 ### 2.5 Download
 

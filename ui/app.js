@@ -139,6 +139,7 @@ function renderSignin() {
     return;
   }
   const si = state.signin || {};
+  const gs = state.garlicsaves || {};
   let html = '';
   if (si.status === 'waiting' && si.code) {
     html += `<div class="callout"><div>${esc(t('signin.code'))}</div>
@@ -150,13 +151,25 @@ function renderSignin() {
     html += `<p>${esc(t('common.working'))}</p>`;
   } else {
     if (si.error) html += `<div class="callout danger">${esc(si.error)}</div>`;
-    html += `<button id="btn-signin-start" class="primary">${esc(t('signin.start'))}</button>`;
+    html += `<div class="row"><button id="btn-signin-start" class="primary">${esc(t('signin.start'))}</button>
+      <button id="btn-gs-check">${esc(t('signin.check'))}</button></div>`;
   }
+  if (gs.checkedAt) {
+    if (gs.ok) html += `<div class="callout ok">${esc(t('signin.checkOk'))} ${gs.stats ? '<pre>' + esc(JSON.stringify(gs.stats, null, 2)) + '</pre>' : ''}</div>`;
+    else html += `<div class="callout danger">${esc(t('signin.checkFail'))} ${esc(gs.message || '')}</div>`;
+  }
+  html += `<p class="muted">Open <a href="https://garlicsaves.com" target="_blank" rel="noopener">garlicsaves.com</a> to create or manage your GarlicSaves account. Never enter your PSN password or 2FA code here.</p>`;
   box.innerHTML = html;
   const bs = $('#btn-signin-start');
   if (bs) bs.onclick = async () => { try { state = await postJSON('/api/signin/start', {}); renderSignin(); } catch (e) {} };
   const bc = $('#btn-signin-cancel');
   if (bc) bc.onclick = async () => { try { state = await postJSON('/api/signin/cancel', {}); renderSignin(); } catch (e) {} };
+  const gc = $('#btn-gs-check');
+  if (gc) gc.onclick = async () => {
+    gc.disabled = true; gc.textContent = t('signin.checking');
+    try { state = await postJSON('/api/garlicsaves/check', {}); } catch (e) {}
+    renderSignin();
+  };
 }
 
 /* ---------------------------------------------------------------- pair */

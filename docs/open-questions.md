@@ -49,10 +49,11 @@ as an edit.
 15. PS5 firmware detection field: confirm the exact version format from the console discovery
     answer for 14.23/14.40 and how to map to the "known-bad" list (`dt_download.py:53`
     `discovery_versions`).
-16. Windows Firewall helper on a non-admin account and localized Windows: upstream tests mock
-    PowerShell; verify on a real Windows PC in Phase 5.
-17. macOS local-network permission prompts / Gatekeeper and Windows SmartScreen documentation for
-    unsigned installers.
+16. Linux firewall setup on the test machine: confirm inbound TCP 1004-1005 and UDP 1006 are
+    allowed for the local subnet (manual rules documented in README/TESTING; the app adds none).
+17. Linux packaging: verify `scripts/install_linux.sh` launcher/icon on the user's desktop and
+    that the PyInstaller build's bundled paths work for PS5 tool subprocesses (bundle smoke test
+    passes for UI/API; PS5 tools need hardware).
 
 18. ~~Patch20 inventory layout~~ **Resolved on the PC samples**: SteffenL/file-format-docs
     `games/dying-light-2/GameSave.bt` documents the typed RTTI object graph; re-implemented in

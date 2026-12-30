@@ -62,8 +62,9 @@ Start: `.venv/bin/python -m engine.dl2app --no-browser` (or `python -m engine.dl
 
 ## 3. GarlicSaves sign-in (mock tests cover the flows; live optional)
 
-- [ ] Sign in screen: click Sign in -> a code and https://garlicsaves.com link appear; approve on
-      GarlicSaves -> screen shows "Signed in as <username>"; no PSN credential is requested.
+- [ ] Sign in screen: click **Test connection to GarlicSaves** -> public stats show reachability
+      (no key sent). Then click Sign in -> a code and https://garlicsaves.com link appear; approve
+      on GarlicSaves -> screen shows "Signed in as <username>"; no PSN credential is requested.
 - [ ] Cancel / deny / expire / rate-limit leave a clear message and no secret in logs
       (`<data>/logs/app.log`, page log box, browser console).
 - [ ] Sign out removes the credential; `GARLICSAVES_WORKER_KEY` / `GARLICSAVES_INSTALLATION_ID`
@@ -110,14 +111,14 @@ Steps and observations to record in `docs/ps5-roundtrip-log.md` and `docs/dl2-ps
 - [ ] If the game rejects the edited save, follow the isolation order in
       `docs/ps5-roundtrip-log.md` §7 and log every attempt there.
 
-## 5. Packaging smoke (per OS)
+## 5. Packaging smoke (Linux)
 
-- [ ] Linux: `scripts/build_linux.sh` produces `dist/PilgrimGarage/PilgrimGarage`; run it -> app
-      serves UI, PC editing works.
-- [ ] Windows: `scripts\build_windows.bat` (PyInstaller) produces `dist\PilgrimGarage\PilgrimGarage.exe`
-      (unsigned: SmartScreen "More info → Run anyway"); optional Inno Setup script for an installer.
-- [ ] macOS: `scripts/build_macos.sh` produces `dist/PilgrimGarage.app` (unsigned: right-click Open;
-      Local Network permission must be allowed for PS5 discovery).
+- [ ] `bash scripts/build_linux.sh` produces `dist/PilgrimGarage/PilgrimGarage` and
+      `dist/PilgrimGarage-linux-x64.tar.gz`; run `dist/PilgrimGarage/PilgrimGarage --no-browser`
+      -> app serves UI (`GET /api/state` 200), PC editing works.
+- [ ] `bash scripts/install_linux.sh` installs the app to `~/.local/share/pilgrim-garage`, links
+      `~/.local/bin/pilgrim-garage`, and adds the "Pilgrim Garage" launcher with its icon.
+- [ ] `scripts/run_linux.sh` runs from source.
 - [ ] No admin rights required; firewall rules are documented, not auto-added.
 
 ## 6. Privacy check

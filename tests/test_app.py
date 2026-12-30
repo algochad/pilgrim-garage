@@ -224,3 +224,32 @@ def test_firmware_detection_and_bad_send_version():
     assert dl2app.firmware_bad('') is False
     assert dl2app.DL2_TITLES['PPSA02261'] == 'NA' and set(dl2app.DL2_TITLES) == {
         'PPSA02261', 'PPSA02262', 'PPSA04124', 'PPSA04197'}
+
+
+def test_garlicsaves_check_endpoint(app, monkeypatch):
+    base, data = app
+
+    class FakeClient:
+        signed_in = False
+        username = None
+        key_source = None
+        g = type('G', (), {'key': None})()
+
+        def stats(self):
+            return {'workers_online': 3, 'free_queue_open': True}
+
+    monkeypatch.setattr(dl2app, 'client', lambda: FakeClient())
+    st, state = post_json(base, '/api/garlicsaves/check', {})
+    assert st == 200, state
+    gs = state['garlicsaves']
+    assert gs['ok'] is True and gs['stats']['workers_online'] == 3 and gs['checkedAt']
+
+    class BadClient(FakeClient):
+        def stats(self):
+            from engine import garlic
+            raise garlic.GarlicError('unreachable test error')
+
+    monkeypatch.setattr(dl2app, 'client', lambda: BadClient())
+    st, state = post_json(base, '/api/garlicsaves/check', {})
+    assert st == 200 and state['garlicsaves']['ok'] is False
+    assert 'unreachable test error' in state['garlicsaves']['message']

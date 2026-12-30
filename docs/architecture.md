@@ -153,7 +153,6 @@ with a local web UI (`ui/`) and packaging scripts (`scripts/`, `desktop/`).
 | `engine/garlicbackups.py` | GarlicSaves backup bundle upload/download (save-garage's hosted backup feature) | Generic API client; kept, optional. |
 | `engine/curlshim.py` | In-process curl replacement (for environments without curl) | Dependency of `garlic.py:8`. |
 | `engine/winpath.py` | Long-path helper on Windows | Dependency of `garlic.py:9`. |
-| `engine/winfirewall.py` | Windows Firewall status/add rules for ports 1004-1005/1006 | Port names need renaming to Pilgrim Garage. |
 | `vendor/poc/` | PS5 Data Transfer protocol: discovery, pairing, download, upload source, PPR/PSK crypto, metadata | From GarlicTransfer by earthonion (GPL-3.0). Core of the PS5 route. |
 | `docs/transfer-network.md` | Transport failure modes (IPv6, firewall, 14.40 send-back) | Kept as reference; adapted notes in our docs. |
 
@@ -282,8 +281,8 @@ with a local web UI (`ui/`) and packaging scripts (`scripts/`, `desktop/`).
 - Docs: `docs/dl2-save-format.md` §13 (RTTI), `docs/dl2-ps5-layout.md` (discovery procedure;
   UNVERIFIED hardware), `docs/ps5-roundtrip-log.md` (no hardware run), `TESTING.md`,
   `docs/open-questions.md`.
-- Packaging: `scripts/build_linux.sh` (verified locally: PyInstaller one-folder + tar.gz),
-  `scripts/build_macos.sh`, `scripts/build_windows.bat` + `scripts/installer_windows.iss`,
+- Packaging (Linux only): `scripts/build_linux.sh` (verified locally: PyInstaller one-folder +
+  tar.gz), `scripts/install_linux.sh` (per-user launcher/icon/bin), `scripts/run_linux.sh`,
   `assets/icon*`; CI in `.github/workflows/ci.yml`.
 
 Hardware-only items (retail PS5 pairing/download/decrypt/send-back, PS5 inner layout, in-game
