@@ -183,3 +183,40 @@ sample files and the checksum reference show the real field order is:
 
 Listed in `docs/open-questions.md`. Hardware-only unknowns come first, starting with what files
 are inside a decrypted DL2 PS5 save.
+
+
+## 10. Patch20 samples (ghost.sav, christmas.sav) — measured parser limitation
+
+Running the ported reference algorithm on the two `EVersion::Patch20_v116` samples (`ghost.sav`,
+`christmas.sav`) parses version, skills (u16 values), unlockables and all 50 SGDS/SGDD type-1
+segments, and round-trips byte-identically. It finds **no inventory rows**: the reference
+parser's `find_first_sgd_index` skips candidate `SGDs` markers whose two preceding indicator
+bytes are zero (`file_analyser.rs:1137-1149`) and returns `Ok(0)` (or no match) on these saves,
+so `get_all_items` breaks with zero rows. Their inventory chunk bytes also do not decode to sane
+`level/seed/amount/durability` values under the reference's fixed 41-byte offsets (for example
+`ghost.sav` at the first marker decodes amount `1060798464`, durability ≈ `7.3e-42`). This is a
+real format difference between Patch18_v112 and Patch20_v116, not a port bug; **no offsets were
+guessed**. Inventory editing is therefore exposed only when the parser yields validated rows
+(the endgame sample: 7 rows, 189 items). Newer-patch inventory support is an open question
+(`docs/open-questions.md` #18).
+
+## 11. Shorter item ID swap (in-place, verified)
+
+`swapItemId` mirrors `edit_inventory_item_chunk` (`file_analyser.rs:288-323`): the fixed ID slot
+(record size − 4, the trailing 4 bytes being the item's lowercase `SGDs` sub-segment marker) is
+zero-filled and the new ASCII ID (`[A-Za-z0-9_]+`, containing `_`) is written at its start.
+The 2-byte length/capacity prefix before the ID is left unchanged (as the reference does).
+Padding with NULs makes the item's `SGDs` marker look like a chunk marker to the reference's
+`get_sgd_matches` regex; `engine/dl2save.py` therefore stops chunk detection at markers that
+end a valid `[u16 capacity][ID][NUL padding]` record (`_looks_like_item_record_end`), so an
+edited save re-parses with the same rows, item order and chunk values. Verified by tests.
+
+## 12. Implemented status
+
+- `engine/dl2save.py` implements: `loadSave(bytes)` (gzip/raw, remembers framing), version,
+  base/legend skills + `setSkill`, unlockables (read-only), inventory rows/items/chunks,
+  `setItemField` (level, seed, amount, durability), `swapItemId`, SGDS/SGDD segment list with
+  CRC status, `fixCrc`, `serialize` (byte-identical when unchanged; type-2 CRCs recomputed after
+  edits; deterministic re-gzip iff input was gzipped; length invariant enforced), `verify`,
+  `undo_last`/`undo_all`.
+- Tests: `tests/test_dl2save.py` (24 tests) covering all Phase 1 acceptance items.

@@ -53,3 +53,16 @@ as an edit.
     PowerShell; verify on a real Windows PC in Phase 5.
 17. macOS local-network permission prompts / Gatekeeper and Windows SmartScreen documentation for
     unsigned installers.
+
+18. Patch20 inventory layout (`ghost.sav`, `christmas.sav`, `Eversion::Patch20_v116`): the
+    reference parser finds no inventory rows and its 41-byte chunk offsets decode nonsense there
+    (`docs/dl2-save-format.md` §10). Their skills/unlockables/segments parse and round-trip. A
+    newer-patch inventory parser is not implemented and no offsets are guessed. **User-reported
+    hint (unverified, from a non-retail workflow that this app does not support and does not
+    mention in its UI):** decrypted PS5 saves may contain a `.sav` file (e.g. `save_main_0.sav`)
+    plus `sce_sys/param.sfo` in a slot folder; the container size is fixed; newer game patches may
+    also edit legend levels, reputation and NG+ data, and the open-source DL2_Save_Editor parser
+    may be too old for them (a closed-source editor "SaveTailor" is reported to support newer
+    patches). Treat every part of this hint as unconfirmed until the first real Data Transfer
+    download and in-game test; capture the exact file listing, versions and section markers in
+    `docs/dl2-ps5-layout.md`.

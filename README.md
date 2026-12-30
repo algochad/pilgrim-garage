@@ -13,6 +13,31 @@ plus an offline PC `.sav` mode that shares the same editor core.
 Work in progress — see `docs/` for the architecture, the DL2 save format notes, and
 `docs/open-questions.md` for what has not been verified on hardware yet.
 
+## Command line (offline save core)
+
+```bash
+python -m engine.dl2 inspect save.sav [--json] [--no-items]
+python -m engine.dl2 verify save.sav [--json]
+python -m engine.dl2 fix-crc save.sav [-o out.sav | --in-place]
+python -m engine.dl2 set-skill save.sav height_jump_skill 300 [-o out.sav | --in-place]
+python -m engine.dl2 set-item save.sav 0 level=1234 seed=4321 amount=42 durability=99.5 \
+    --swap-id Token_Short [-o out.sav | --in-place]
+python -m engine.dl2 garlic ...   # GarlicSaves client: login|jobs|job|decrypt|encrypt|derive|resign
+```
+
+`ITEM` in `set-item` is a flat item index (0-based), `row:slot`, or an ID substring. Without
+`-o`/`--in-place` edits are written to `<name>.edited.sav`; `fix-crc` to `<name>.fixed.sav`.
+Exit codes: 0 OK, 1 CRC/verification problem, 3 invalid input or refused edit (typed message on
+stderr). The core never uses the network.
+
+## Development and tests
+
+```bash
+uv venv .venv --python 3.12
+uv pip install --python .venv/bin/python pytest psutil cryptography
+.venv/bin/python -m pytest tests/test_dl2save.py -q
+```
+
 ## Licenses and credits
 
 Pilgrim Garage is distributed under **GNU GPL v3** with the additional terms in `NOTICE`, because
