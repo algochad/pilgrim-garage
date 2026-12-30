@@ -28,8 +28,12 @@ window.I18N = {
       title: 'Pair with your PS5 (once per console)',
       help: 'On your PS5 open Settings → System → System Software → Data Transfer, then choose "Pilgrim Garage Pairing". Keep this window open. Pairing waits up to 5 minutes.',
       start: 'Start pairing', forget: 'Forget pairing',
-      firewall: 'If the PS5 cannot find this computer: allow TCP 1004-1005 and UDP 1006 on the private/local network, and on Windows turn on Network discovery and File and printer sharing for Private networks.',
-      timeout: 'Pairing timed out. Check the firewall/network hints and try again.'
+      firewall: 'If the PS5 cannot find this computer: allow inbound TCP 1004-1005 (control/data) and UDP 1006 (discovery) on the local network, and enable IPv6 on the adapter connected to the PS5.',
+      timeout: 'Pairing timed out. Check the firewall/network hints and try again.',
+      needSignIn: 'Sign in to GarlicSaves first (step 2). Pairing needs the PS5 Data Transfer keys from GarlicSaves (ppr_derive).',
+      goSignIn: 'Go to Sign in',
+      signedInAs: 'Signed in to GarlicSaves as',
+      kernelNote: 'Pairing runs the local listener on UDP 1006 and TCP 1004. If the PS5 cannot find this computer, allow those ports on the local network.'
     },
     download: {
       title: 'Download your save from the PS5',

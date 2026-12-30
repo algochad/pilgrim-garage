@@ -181,9 +181,18 @@ function renderPair() {
     : `<span class="muted">${esc(t('connect.empty'))}</span>`;
   const p = state.pairing || {};
   const st = $('#pair-status');
-  st.innerHTML = `<b>${esc(p.running ? 'Pairing…' : (p.status === 'paired' ? 'Paired' : 'Not pairing'))}</b>
-    <p>${esc(p.message || (state.paired ? 'This console is paired.' : 'Click Start pairing, then open Data Transfer on the PS5.'))}</p>
+  let prereq = '';
+  if (!state.signedIn) {
+    prereq = `<div class="callout danger">${esc(t('pair.needSignIn'))}
+      <div class="row"><button id="btn-pair-gosignin" class="primary small">${esc(t('pair.goSignIn'))}</button></div></div>`;
+  } else {
+    prereq = `<div class="callout ok">${esc(t('pair.signedInAs'))} <b>${esc(state.username || 'unknown')}</b></div>`;
+  }
+  st.innerHTML = prereq + `<b>${esc(p.running ? 'Pairing…' : (p.status === 'paired' ? 'Paired' : 'Not pairing'))}</b>
+    <p>${esc(p.message || (state.paired ? 'This console is paired.' : 'Click Start pairing, then open Data Transfer on the PS5 and choose "Pilgrim Garage Pairing".'))}</p>
     ${p.error ? `<div class="callout danger">${esc(p.error)}</div>` : ''}`;
+  const gs = $('#btn-pair-gosignin');
+  if (gs) gs.onclick = () => go('signin');
   $('#btn-pair-start').disabled = !c || !state.signedIn || p.running;
   $('#btn-pair-forget').disabled = !state.paired || p.running;
   $('#btn-pair-start').onclick = async () => { try { state = await postJSON('/api/pair/start', {}); renderPair(); } catch (e) {} };

@@ -253,3 +253,26 @@ def test_garlicsaves_check_endpoint(app, monkeypatch):
     st, state = post_json(base, '/api/garlicsaves/check', {})
     assert st == 200 and state['garlicsaves']['ok'] is False
     assert 'unreachable test error' in state['garlicsaves']['message']
+
+
+def test_tool_command_and_port_preflight(monkeypatch):
+    # source mode: python -u -m mod args
+    monkeypatch.delattr(sys, 'frozen', raising=False)
+    assert dl2app.tool_command('poc.dt_pair', '-')[-3:] == ['-m', 'poc.dt_pair', '-']
+    # frozen mode: bundled binary --mod mod args (PyInstaller)
+    monkeypatch.setattr(sys, 'frozen', True, raising=False)
+    assert dl2app.tool_command('poc.dt_metadata', '--help') == [sys.executable, '--mod', 'poc.dt_metadata', '--help']
+    monkeypatch.delattr(sys, 'frozen', raising=False)
+
+    class BadSock:
+        def __init__(self, *a, **k): pass
+        def bind(self, *a):
+            raise PermissionError(13, 'Permission denied')
+        def close(self): pass
+
+    monkeypatch.setattr(dl2app.socket, 'socket', lambda *a, **k: BadSock())
+    with pytest.raises(dl2app.AppError) as ei:
+        dl2app.check_ports()
+    assert ei.value.code == 'ports_privileged'
+    assert 'ip_unprivileged_port_start' in (ei.value.detail or '')
+    assert ei.value.status == 400

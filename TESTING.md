@@ -75,6 +75,9 @@ Start: `.venv/bin/python -m engine.dl2app --no-browser` (or `python -m engine.dl
 
 Prerequisites:
 
+- Linux: run `sudo bash scripts/allow_ports_linux.sh` once so non-root processes can bind TCP
+  1004/1005 and UDP 1006 (otherwise the PS5 cannot see the pairing entry; the app shows
+  `ports_privileged`). Verify: `cat /proc/sys/net/ipv4/ip_unprivileged_port_start` is 1004.
 - Retail, non-jailbroken PS5 on the same home network as the PC; DL2 installed and saved once.
 - Same subnet, no guest Wi-Fi/client isolation; IPv6 enabled on the PC's adapter (hardware-3
   PS5s on 14.23 ask for an IPv6 link-local data address; see `docs/transfer-network.md`).
@@ -88,8 +91,10 @@ Steps and observations to record in `docs/ps5-roundtrip-log.md` and `docs/dl2-ps
 - [ ] **Connect**: click Search for PS5 -> console appears with IP and firmware (e.g. 14.23).
       Record exact firmware. If nothing appears, verify firewall/UDP 1006/IPv6/network isolation.
 - [ ] **Sign in** (if not already): GarlicSaves device-code flow only.
-- [ ] **Pair**: click Start pairing, open PS5 Settings → System → System Software → Data Transfer,
-      pick **Pilgrim Garage Pairing** within 5 minutes. Success shows Paired and creates
+- [ ] **Pair**: make sure Sign in shows "Signed in as …" first (the Pair screen shows a callout if
+      not). Click Start pairing (listener starts on UDP 1006 / TCP 1004), open PS5 Settings →
+      System → System Software → Data Transfer, pick **Pilgrim Garage Pairing** within 5 minutes.
+      Success shows Paired and creates
       `<data>/consoles/<hostId>/pairing-<firmware>.bin` (32 bytes). Timeout message says whether the
       PS5 search reached the PC or TCP 1004 was blocked.
 - [ ] **Download**: save DL2, go to the PS5 home screen, click Download. When the PS5 asks, hold

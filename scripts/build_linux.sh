@@ -12,7 +12,10 @@ if [ -z "${PYTHON:-}" ] && [ -x "$ROOT/.venv/bin/python" ]; then PY="$ROOT/.venv
   --add-data "vendor/dl2-save-editor/samples:vendor/dl2-save-editor/samples" \
   --add-data "docs:docs" \
   --add-data "assets:assets" \
+  --add-data "scripts/allow_ports_linux.sh:scripts" \
   --add-data "LICENSE:." --add-data "NOTICE:." --add-data "CREDITS.md:." \
+  --collect-submodules cryptography --collect-submodules psutil \
+  --hidden-import runpy \
   pilgrim_garage.py
 cp README.md TESTING.md NOTICE CREDITS.md dist/PilgrimGarage/ 2>/dev/null || true
 cat > dist/PilgrimGarage/pilgrim-garage.desktop <<DESK

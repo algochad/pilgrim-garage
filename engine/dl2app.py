@@ -35,7 +35,7 @@ from .dl2garlic import GarlicClient, describe_error
 
 APP_NAME = 'Pilgrim Garage'
 APP_VERSION = '0.1.0'
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(getattr(sys, '_MEIPASS', None) or Path(__file__).resolve().parent.parent)
 VENDOR = ROOT / 'vendor'
 UI_DIR = ROOT / 'ui'
 DL2_TITLES = {
@@ -484,7 +484,7 @@ def pair_job(console: dict[str, Any]) -> None:
             STATE['stage'] = 'pairing'
             STATE['message'] = 'Waiting for your PS5 to find Pilgrim Garage Pairing…'
         env = vendor_env()
-        p = subprocess.Popen([sys.executable, '-u', '-m', 'poc.dt_pair', '-'], cwd=str(VENDOR), env=env,
+        p = subprocess.Popen(tool_command('poc.dt_pair', '-'), cwd=str(VENDOR), env=env,
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              text=True, encoding='utf-8', errors='replace')
         PROC['p'] = p
@@ -564,6 +564,7 @@ def start_pair() -> None:
             raise AppError('bad_console', 'The discovered console has no valid host ID; search again')
         if not re.fullmatch(r'[0-9a-fA-F]{8}', str(console.get('firmware', ''))):
             raise AppError('bad_console', 'The discovered console has no valid system-version; search again')
+        check_ports()
         CANCEL.clear()
     threading.Thread(target=pair_job, args=(dict(console),), daemon=True).start()
 
@@ -577,6 +578,39 @@ def vendor_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     e['PYTHONPATH'] = os.pathsep.join([str(VENDOR), str(ROOT), e.get('PYTHONPATH', '')])
     e.update(extra or {})
     return e
+
+
+def tool_command(mod: str, *args: Any) -> list[str]:
+    """Command line for a vendored transfer tool (source: python -m mod; frozen: binary --mod mod)."""
+    if getattr(sys, 'frozen', False):
+        return [sys.executable, '--mod', mod, *map(str, args)]
+    return [sys.executable, '-u', '-m', mod, *map(str, args)]
+
+
+def check_ports() -> None:
+    """Verify this process can bind the PS5 Data Transfer ports (TCP 1004, TCP 1005, UDP 1006).
+
+    On Linux ports below 1024 need root, CAP_NET_BIND_SERVICE or net.ipv4.ip_unprivileged_port_start <= 1004;
+    otherwise pairing/download/send cannot listen and the PS5 never finds this computer. Gives a clear,
+    actionable error instead of a bare PermissionError in the transfer log.
+    """
+    for proto, port in (('tcp', DEFAULT_PORTS['command']), ('tcp', DEFAULT_PORTS['data']), ('udp', DEFAULT_PORTS['discovery'])):
+        kind = socket.SOCK_STREAM if proto == 'tcp' else socket.SOCK_DGRAM
+        s = socket.socket(socket.AF_INET, kind)
+        try:
+            s.bind(('0.0.0.0', port))
+        except PermissionError:
+            raise AppError('ports_privileged',
+                           'This user cannot listen on %s port %d (ports below 1024 are privileged on Linux). '
+                           'Run once: sudo bash scripts/allow_ports_linux.sh  '
+                           '(or: sudo sysctl -w net.ipv4.ip_unprivileged_port_start=1004).' % (proto.upper(), port))
+        except OSError as e:
+            if getattr(e, 'errno', None) in (98, 48, 10048):  # EADDRINUSE
+                raise AppError('ports_in_use',
+                               '%s port %d is already in use by another program; close it and try again.' % (proto.upper(), port))
+            raise AppError('ports_failed', 'Cannot listen on %s port %d: %s' % (proto.upper(), port, e))
+        finally:
+            s.close()
 
 
 def _disk_ok(need: int = MIN_FREE) -> bool:
@@ -896,7 +930,7 @@ def download_job(console: dict[str, Any]) -> None:
             'approvalPrefixPath': str(prefix), 'waitForSelection': True, 'reuseDownloads': False,
         }
         env = vendor_env()
-        p = subprocess.Popen([sys.executable, '-u', '-m', 'poc.dt_backend', 'download', '-'],
+        p = subprocess.Popen(tool_command('poc.dt_backend', 'download', '-'),
                              cwd=str(VENDOR), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace')
         PROC['p'] = p
@@ -1082,6 +1116,7 @@ def start_download() -> None:
             raise AppError('busy', 'A download is already running')
         if not _disk_ok():
             raise AppError('disk_full', 'Not enough free disk space (need at least 256 MB free)')
+        check_ports()
         CANCEL.clear()
     threading.Thread(target=download_job, args=(dict(console),), daemon=True).start()
 
@@ -1358,6 +1393,7 @@ def start_send_prepare() -> None:
         sid = entry['id']
         if STATE.get('send', {}).get('stage') == 'preparing':
             raise AppError('busy', 'Already preparing the encrypted save')
+        check_ports()
         CANCEL.clear()
     threading.Thread(target=send_prepare_job, args=(sid,), daemon=True).start()
 
@@ -1365,9 +1401,9 @@ def start_send_prepare() -> None:
 def _upload_metadata(up: Path, lib: Path, owner: str, uname: str, entry_id: int) -> tuple[Path, Path]:
     out_db = up / 'generated-metadata.db'
     out_manifest = up / 'generated-upload-manifest.json'
-    cmd = [sys.executable, '-m', 'poc.dt_metadata', '--output', str(out_db), '--user-id', owner,
+    cmd = tool_command('poc.dt_metadata', '--output', str(out_db), '--user-id', owner,
            '--user-name', uname or 'user', '--entry-id', str(entry_id), '--assets', str(up / 'lib'),
-           '--manifest-output', str(out_manifest), '--source', str(lib / 'Transfer-Metadata' / 'metadata.db')]
+           '--manifest-output', str(out_manifest), '--source', str(lib / 'Transfer-Metadata' / 'metadata.db'))
     r = subprocess.run(cmd, cwd=str(VENDOR), env=vendor_env(), capture_output=True, text=True,
                        timeout=120, encoding='utf-8', errors='replace')
     if r.returncode != 0:
@@ -1439,7 +1475,7 @@ def send_job(sid: str, restore_mode: bool) -> None:
         registry = lib / 'Transfer-Metadata' / 'user-registry.json'
         if registry.is_file():
             env['DT_USER_REGISTRY'] = str(registry)
-        p = subprocess.Popen([sys.executable, '-u', '-m', 'poc.dt_source'], cwd=str(VENDOR), env=env,
+        p = subprocess.Popen(tool_command('poc.dt_source'), cwd=str(VENDOR), env=env,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                              encoding='utf-8', errors='replace')
         PROC['p'] = p
@@ -1514,6 +1550,7 @@ def start_send(delete_confirmed: bool) -> None:
             raise AppError('not_prepared', 'Prepare the encrypted save first')
         if s.get('stage') in ('sending', 'preparing'):
             raise AppError('busy', 'A transfer is already running')
+        check_ports()
         CANCEL.clear()
     threading.Thread(target=send_job, args=(sid, restore), daemon=True).start()
 

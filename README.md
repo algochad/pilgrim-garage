@@ -64,12 +64,26 @@ bash scripts/install_linux.sh
 pilgrim-garage                       # or pick "Pilgrim Garage" in the app launcher
 ```
 
-PS5 discovery needs inbound firewall access on the local subnet: **TCP 1004** (control), **TCP
-1005** (data), **UDP 1006** (discovery). Allow them manually for the local network zone, e.g. with
+**Linux privileged ports (needed once for PS5 pairing/download/send):** PS5 Data Transfer uses
+**TCP 1004** (control), **TCP 1005** (data) and **UDP 1006** (discovery). On Linux these are below
+1024, so by default only root can bind them and the PS5 will never see "Pilgrim Garage Pairing".
+Allow normal users to bind them once:
+
+```bash
+sudo bash scripts/allow_ports_linux.sh
+# equivalent: sudo sysctl -w net.ipv4.ip_unprivileged_port_start=1004
+#             (the script also persists it in /etc/sysctl.d/99-pilgrim-garage.conf)
+```
+
+The installed app carries the same helper at
+`~/.local/lib/pilgrim-garage/scripts/allow_ports_linux.sh`. Without this step the Pair/Download
+screens show an explicit `ports_privileged` error explaining the fix. The app itself runs without
+admin rights.
+
+**Firewall + IPv6:** allow inbound on the local network zone: TCP 1004-1005 and UDP 1006, e.g. with
 ufw: `ufw allow from <your-LAN-subnet> to any port 1004:1005 proto tcp` and
 `ufw allow from <your-LAN-subnet> to any port 1006 proto udp` (nftables/firewalld equivalent
-otherwise). Enable IPv6 on the adapter connected to the PS5. The app never asks for admin rights
-and never edits firewall rules.
+otherwise). Enable IPv6 on the adapter connected to the PS5.
 
 ## Connect to GarlicSaves
 
@@ -187,13 +201,23 @@ Data folder (Linux `~/.local/share/pilgrim-garage`, Windows `%APPDATA%\PilgrimGa
 
 ## Troubleshooting (PS5 transport)
 
-- **PS5 not found (Connect / CE-112025-1)**: same home network (not guest/hotel Wi-Fi), firewall
-  allows TCP 1004-1005 and UDP 1006 on the local subnet, Windows Private profile with Network
-  discovery + File and printer sharing on, IPv6 enabled on the adapter. See
+- **Connect finds the PS5, but the PS5 Data Transfer list does not show "Pilgrim Garage Pairing"**:
+  1. You must be **signed in to GarlicSaves** and have clicked **Start pairing** on the Pair screen
+     (the listener on UDP 1006 / TCP 1004 only runs while pairing is active; it needs `ppr_derive`
+     keys from GarlicSaves). The Pair screen now says so if you are not signed in.
+  2. On Linux, run `sudo bash scripts/allow_ports_linux.sh` once (privileged ports below 1024; see
+     Install). Without it the listener cannot bind 1004/1006.
+  3. Allow inbound TCP 1004-1005 and UDP 1006 on the local firewall; on guest/hotel Wi-Fi with AP
+     isolation devices cannot reach each other — use the home network, Ethernet or a phone hotspot
+     for pairing.
+  4. Re-open Data Transfer on the PS5 after clicking Start pairing (within 5 minutes); the pairing
+     status/log says whether the PS5's search reached this computer and whether TCP 1004 connected.
+  5. Enable IPv6 on the adapter connected to the PS5 (hardware-3 consoles ask for IPv6 data).
+- **Connect finds no PS5 (CE-112025-1)**: same network checks as above; see
   `docs/transfer-network.md` (from Save Garage).
-- **Pairing times out**: click Start pairing first, then open Data Transfer on the PS5 within 5
-  minutes; the message says whether the PS5 search reached this computer (UDP 1006 OK, check TCP
-  1004) or not (UDP 1006 blocked / AP isolation). Re-open Data Transfer or re-pair.
+- **Pairing times out**: the message says whether the PS5 search reached this computer (UDP 1006 OK,
+  check TCP 1004) or not (UDP 1006 blocked / AP isolation / privileged ports). Re-open Data
+  Transfer or re-pair.
 - **"This transfer needs IPv6 on the local network"**: hardware-3 PS5s (Pro/Slim) ask for IPv6
   data; enable IPv6 (link-local or automatic) on the PC adapter facing the console. Some Wi-Fi
   networks block link-local IPv6; try Ethernet or a phone hotspot for pairing.

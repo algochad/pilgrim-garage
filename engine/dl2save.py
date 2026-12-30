@@ -48,7 +48,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
 
-IDS_DIR = Path(__file__).resolve().parent.parent / 'vendor' / 'dl2-save-editor' / 'IDs'
+import sys as _sys
+_BASE = Path(getattr(_sys, '_MEIPASS', None) or Path(__file__).resolve().parent.parent)
+IDS_DIR = _BASE / 'vendor' / 'dl2-save-editor' / 'IDs'
 
 # --------------------------------------------------------------------------------------------
 # Typed errors

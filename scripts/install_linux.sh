@@ -9,13 +9,28 @@ if [ ! -x dist/PilgrimGarage/PilgrimGarage ]; then
   bash scripts/build_linux.sh
 fi
 PREFIX="${XDG_DATA_HOME:-$HOME/.local/share}"
-APP="$PREFIX/pilgrim-garage"
+APP="$HOME/.local/lib/pilgrim-garage"
+DATA="$PREFIX/pilgrim-garage"
 BIN="$HOME/.local/bin"
 ICONS="$PREFIX/icons/hicolor/256x256/apps"
 APPS="$PREFIX/applications"
 mkdir -p "$BIN" "$ICONS" "$APPS"
 rm -rf "$APP"
-cp -a dist/PilgrimGarage "$APP"
+mkdir -p "$HOME/.local/lib" "$APP/scripts"
+cp -a dist/PilgrimGarage/. "$APP/"
+cp scripts/allow_ports_linux.sh "$APP/scripts/allow_ports_linux.sh"
+chmod +x "$APP/scripts/allow_ports_linux.sh"
+cp scripts/run_linux.sh "$APP/scripts/run_linux.sh" 2>/dev/null || true
+# Earlier builds installed the app inside the data folder ($DATA). Move only app files out;
+# never touch user data (library, consoles, logs, pc, config, credentials).
+if [ -d "$DATA" ]; then
+  for f in PilgrimGarage _internal README.md TESTING.md NOTICE CREDITS.md pilgrim-garage.desktop assets; do
+    if [ -e "$DATA/$f" ]; then
+      # if the old app is still running from there, leave its files until it is closed
+      if ! pgrep -f "$DATA/PilgrimGarage" >/dev/null 2>&1; then rm -rf "$DATA/$f"; fi
+    fi
+  done
+fi
 install -m 644 assets/icon.png "$ICONS/pilgrim-garage.png"
 ln -sf "$APP/PilgrimGarage" "$BIN/pilgrim-garage"
 cat > "$APPS/pilgrim-garage.desktop" <<DESK
