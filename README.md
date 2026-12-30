@@ -1,8 +1,9 @@
 # Pilgrim Garage
 
-A free, open-source desktop app for editing your own **Dying Light 2: Stay Human** save on a
-**retail, non-jailbroken PS5** — no jailbreak, no homebrew, nothing installed on the console —
-plus an offline PC `.sav` mode that shares the same editor core.
+A free, open-source desktop app for editing your own **Dying Light 2: Stay Human**,
+**Dying Light: The Beast** (PS5 + PC) and **Dying Light 1** (PC `.sav`) saves. Retail,
+non-jailbroken PS5 support uses Data Transfer and GarlicSaves — no jailbreak, no homebrew,
+nothing installed on the console — plus an offline PC `.sav` mode that shares the same core.
 
 > This is a modified version of [Save Garage](https://github.com/NotHGM/save-garage) by NotHGM,
 > adapted for Dying Light 2 and renamed Pilgrim Garage. It is not the official Save Garage and is
@@ -40,8 +41,10 @@ implemented and unit/mock-tested, but **no retail PS5 round trip has been verifi
 ### Supported identifiers
 
 - PS5 title IDs: `PPSA02261` (NA), `PPSA02262` (EU), `PPSA04124` (EU), `PPSA04197` (JP).
-- PC saves: Steam `<Steam>/userdata/<id>/534380/remote/out/save`; Epic
-  `%USERPROFILE%/Documents/Dying Light 2/out/storage/`.
+- PS5 The Beast title IDs: `PPSA24002` (NA), `PPSA24003` / `PPSA24202` (EU).
+- PC saves: Dying Light 2 / The Beast `save_main_0.sav` (gzip); Dying Light 1 `save_*.sav`.
+  Dying Light 1 on PS5 runs the PS4 build, so DL1 support here is PC `.sav` only.
+- Multi-game formats and limits: `docs/multi-game.md`.
 - PS5 system software: transfer transport tested by Save Garage on 14.23; hardware-3 consoles
   (Pro/Slim) ask for IPv6 data (enable IPv6 on the PC adapter); 14.40 send-back is refused with
   an explanation.

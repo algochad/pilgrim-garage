@@ -7,6 +7,9 @@ const t = (path, fallback) => { let v = T; for (const k of path.split('.')) { if
 
 let state = null;
 let saveState = null;
+let fieldFilter = '';
+let fieldGroup = 'all';
+let fieldLimit = 400;
 let screen = 'connect';
 let editTab = 'skills';
 let itemFilter = '';
@@ -262,7 +265,7 @@ function renderDownload() {
   if (d.accounts && d.accounts.length) {
     acc.classList.remove('hidden');
     acc.innerHTML = `<h3>${esc(t('download.accounts'))}</h3>` + d.accounts.map((a, i) =>
-      `<div class="row"><button data-i="${i}">${esc(a.name)} · ${esc(a.title)}${a.titleRegion ? ' (' + esc(a.titleRegion) + ')' : ''}</button></div>`).join('');
+      `<div class="row"><button data-i="${i}">${a.gameName ? esc(a.gameName) + ' · ' : ''}${esc(a.name)} · ${esc(a.title)}${a.titleRegion ? ' (' + esc(a.titleRegion) + ')' : ''}</button></div>`).join('');
     $$('#download-accounts button').forEach(b => b.onclick = async () => {
       const a = d.accounts[+b.dataset.i];
       try { state = await postJSON('/api/download/choose', {owner: a.owner, title: a.title}); renderDownload(); } catch (e) {}
@@ -303,26 +306,77 @@ function renderEditMeta() {
   const exp = $('#btn-export');
   if (exp) exp.classList.toggle('hidden', open.source !== 'pc');
   const meta = $('#edit-meta');
+  const generic = open.game && open.game !== 'dl2';
+  const extra = generic
+    ? `<span><b>Fields</b> ${open.fields || 0}</span>`
+    : `<span><b>Skills</b> ${open.skills ? open.skills.base + '+' + open.skills.legend : 0}</span><span><b>Items</b> ${open.items || 0}</span>`;
   meta.innerHTML = `
+    <span class="badge ok" title="${esc(open.gameName || '')}">${esc(open.gameName || 'Dying Light 2')}</span>
     <span><b>${esc(t('edit.version'))}</b> ${esc(open.version)}</span>
     <span><b>${esc(t('edit.parser'))}</b> ${esc(open.parser)}</span>
     <span><b>${esc(t('edit.gzip'))}</b> ${open.gzipped ? 'yes' : 'no'}</span>
     <span><b>${esc(t('edit.crc'))}</b> ${open.crcOk ? `<span class="badge ok">${esc(t('edit.ok'))}</span>` : `<span class="badge bad">${esc(t('edit.mismatch'))}</span>`}</span>
     <span><b>Length</b> ${open.length} ${open.sizePreserved ? '✓' : '✗'}</span>
-    <span><b>Skills</b> ${open.skills.base}+${open.skills.legend}</span>
-    <span><b>Items</b> ${open.items}</span>
+    ${extra}
     <span><b>${esc(t('edit.changes'))}</b> ${open.changes}</span>`;
 }
 function renderEdit() {
   renderEditMeta();
   if (!saveState || !saveState.save) return;
+  const save = saveState.save;
+  const isGeneric = !!(save.fields && !save.baseSkills);
   const tabs = $('#edit-tabs');
-  const tabDefs = [['skills', 'skills'], ['inventory', 'inventory'], ['unlockables', 'unlockables'], ['segments', 'segments'], ['changes', 'changes']];
+  const tabDefs = isGeneric
+    ? [['fields', 'fields'], ['changes', 'changes']]
+    : [['skills', 'skills'], ['inventory', 'inventory'], ['unlockables', 'unlockables'], ['segments', 'segments'], ['changes', 'changes']];
+  if (!tabDefs.some(([id]) => id === editTab)) editTab = isGeneric ? 'fields' : 'skills';
   tabs.innerHTML = tabDefs.map(([id, label]) =>
     `<button data-tab="${id}" class="${editTab === id ? 'active' : ''}">${esc(t('edit.tabs.' + label))}</button>`).join('');
   $$('#edit-tabs button').forEach(b => b.onclick = () => { editTab = b.dataset.tab; renderEdit(); });
-  const save = saveState.save;
   const body = $('#edit-body');
+  if (isGeneric && editTab === 'fields') {
+    const fields = save.fields || [];
+    const groups = save.groups || [];
+    const q = fieldFilter.trim().toLowerCase();
+    const filtered = fields.filter(f => {
+      if (fieldGroup !== 'all' && f.group !== fieldGroup) return false;
+      if (!q) return true;
+      return String(f.path || '').toLowerCase().includes(q) || String(f.label || '').toLowerCase().includes(q) || String(f.group || '').toLowerCase().includes(q);
+    });
+    body.innerHTML = `<div class="tab-body">
+      <div class="row">
+        <input type="text" id="field-filter" placeholder="${esc(t('edit.searchFields'))}" value="${esc(fieldFilter)}" style="min-width:260px">
+        <select id="group-filter"><option value="all">${esc(t('edit.allGroups'))}</option>${groups.map(g => `<option value="${esc(g)}" ${fieldGroup === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
+        <span class="muted">${filtered.length} field(s)</span>
+      </div>
+      <p class="muted">${esc(save.note || '')}</p>
+      <div class="item-table-wrap"><table>
+        <thead><tr><th>Group</th><th>${esc(t('edit.field'))}</th><th>${esc(t('edit.value'))}</th><th></th></tr></thead>
+        <tbody>${filtered.slice(0, fieldLimit).map(f => `<tr data-path="${esc(f.path)}">
+          <td>${esc(f.group || '')}</td>
+          <td><b>${esc(f.label || f.path)}</b><div class="muted">${esc(f.field || f.path)} · ${esc(f.kind || '')} ${esc(String(f.min))}–${esc(String(f.max))}</div></td>
+          <td><input type="number" class="f-value" step="${f.kind === 'f32' ? '0.1' : '1'}" min="${esc(String(f.min))}" max="${esc(String(f.max))}" value="${esc(String(f.value))}"></td>
+          <td><button class="small" data-action="field-apply">${esc(t('common.apply'))}</button></td>
+        </tr>`).join('')}</tbody></table></div>
+      ${filtered.length > fieldLimit ? `<div class="row"><button id="btn-more-fields">Show more (${filtered.length - fieldLimit} left)</button></div>` : ''}
+    </div>`;
+    const ff = $('#field-filter');
+    if (ff) ff.oninput = (e) => { fieldFilter = e.target.value; fieldLimit = 400; renderEdit(); $('#field-filter').focus(); };
+    const gf = $('#group-filter');
+    if (gf) gf.onchange = (e) => { fieldGroup = e.target.value; fieldLimit = 400; renderEdit(); };
+    const moreF = $('#btn-more-fields');
+    if (moreF) moreF.onclick = () => { fieldLimit += 400; renderEdit(); };
+    $$('#edit-body [data-action="field-apply"]').forEach(b => b.onclick = async () => {
+      const tr = b.closest('tr');
+      const value = Number(tr.querySelector('.f-value').value);
+      if (Number.isNaN(value)) { toast('Enter a number'); return; }
+      try {
+        saveState = await postJSON('/api/save/field', {path: tr.dataset.path, value});
+        state.open = saveState.open; renderEdit(); toast('Updated');
+      } catch (e) {}
+    });
+    return;
+  }
   if (editTab === 'skills') {
     const renderSkills = (list, kind, title) => `<h3>${esc(title)} (${list.length})</h3>
       <div class="skill-grid">` + list.map(sk => `<div class="skill-row">
@@ -636,7 +690,7 @@ function renderLibrary() {
     const nodes = entries.map(e => {
       const latest = e.isLatest !== false;
       const st = t('library.statuses.' + (e.sentAt ? 'sent' : (e.edited ? 'edited' : (e.status === 'unsupported_layout' ? 'unsupported_layout' : 'downloaded'))));
-      const title = e.title ? `${e.title}${e.titleRegion ? ' (' + e.titleRegion + ')' : ''}` : (e.progressFile || '');
+      const title = (e.gameName ? e.gameName + ' · ' : '') + (e.title ? `${e.title}${e.titleRegion ? ' (' + e.titleRegion + ')' : ''}` : (e.progressFile || ''));
       const changes = Array.isArray(e.changes) ? e.changes : [];
       const n = changes.length;
       const num = e.downloadNumber || 1;

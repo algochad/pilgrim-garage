@@ -31,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from . import credstore, dl2garlic, dl2save, garlic
+from . import credstore, dl2garlic, dl2save, gameformats, garlic
 from .dl2garlic import GarlicClient, describe_error
 
 APP_NAME = 'Pilgrim Garage'
@@ -42,6 +42,9 @@ UI_DIR = ROOT / 'ui'
 DL2_TITLES = {
     'PPSA02261': 'NA', 'PPSA02262': 'EU', 'PPSA04124': 'EU', 'PPSA04197': 'JP',
 }
+# DL2 + The Beast PS5 title IDs (Dying Light 1 is PC-only: PS5 runs the PS4 build).
+GAME_TITLES = gameformats.GAME_TITLES
+SUPPORTED_TITLES = set(GAME_TITLES)
 KNOWN_BAD_SEND = {'14.40'}        # send-back reported broken (Save Garage issue #126)
 MIN_FREE = 256 * 1024 * 1024
 PAIR_DURATION = 300
@@ -594,16 +597,26 @@ def open_meta() -> dict[str, Any] | None:
     if s is None:
         return None
     sess = OPEN.get('session') or {}
-    return {
+    game = getattr(s, 'game', None) or sess.get('game') or 'dl2'
+    if game not in gameformats.GAMES:
+        game = 'dl2'
+    meta: dict[str, Any] = {
         'sessionId': sess.get('id'), 'source': sess.get('source'),
         'file': OPEN.get('progressRel'), 'name': Path(str(OPEN.get('progressRel') or '')).name,
+        'game': game, 'gameName': gameformats.game_name(game), 'gameShort': gameformats.game_short(game),
         'version': s.version, 'parser': s.parser, 'gzipped': s.gzipped,
         'length': len(s.data), 'sizePreserved': len(s.data) == len(s.original_body),
         'crcOk': s.crc_ok(), 'modified': s.modified() or bool(s.changes), 'changes': len(s.changes),
-        'skills': {'base': len(s.base_skills), 'legend': len(s.legend_skills)},
-        'items': len(s.items), 'rows': [r.name for r in s.rows],
-        'buckets': list(s.buckets),
+        'skills': {'base': len(getattr(s, 'base_skills', []) or []),
+                   'legend': len(getattr(s, 'legend_skills', []) or [])},
+        'items': len(getattr(s, 'items', []) or []),
+        'rows': [r.name for r in getattr(s, 'rows', []) or []],
+        'buckets': list(getattr(s, 'buckets', []) or []),
     }
+    if hasattr(s, 'field_order'):
+        meta['fields'] = len(s.field_order)
+        meta['groups'] = list(dict.fromkeys(f.group for f in s.fields.values()))
+    return meta
 
 
 # --------------------------------------------------------------------------- sign in
@@ -910,22 +923,29 @@ def inspect_decrypted(root: Path) -> dict[str, Any]:
             continue
         markers = {
             'header': body[:4] == b'\xff\xff\xff\xff',
+            'dl1': body[:8] == b'\xff\xff\xff\xff\x00\x00\x00\x00',
             'eversion': b'EVersion::' in body[:65536] or b'EVersion::' in body,
             'sgds': b'SGDS' in body and b'SGDD' in body,
+            'sgdd': b'SGDd' in body[:65536],
             'skills': b'Skills::SkillInstance' in body,
         }
         if not any(markers.values()):
             continue
         info: dict[str, Any] = {'path': rel, 'size': len(data), 'gzip': gz, 'markers': markers}
         try:
-            save = dl2save.loadSave(data, name=rel)
-            info.update({'parsed': True, 'version': save.version, 'parser': save.parser,
-                         'baseSkills': len(save.base_skills), 'legendSkills': len(save.legend_skills),
-                         'items': len(save.items), 'rows': [r.name for r in save.rows],
-                         'unlockables': len(save.unlockables), 'crcOk': save.crc_ok(),
+            save = gameformats.loadSave(data, name=rel)
+            g = getattr(save, 'game', 'dl2')
+            info.update({'parsed': True, 'game': g, 'gameName': gameformats.game_name(g),
+                         'version': save.version, 'parser': save.parser, 'crcOk': save.crc_ok(),
                          'legalLength': len(save.data)})
-        except dl2save.DL2Error as e:
-            info.update({'parsed': False, 'error': '%s: %s' % (type(e).__name__, e)})
+            if g == 'dl2':
+                info.update({'baseSkills': len(save.base_skills), 'legendSkills': len(save.legend_skills),
+                             'items': len(save.items), 'rows': [r.name for r in save.rows],
+                             'unlockables': len(save.unlockables)})
+            else:
+                d = save.to_dict(include_items=False)
+                info.update({'fields': len(d.get('fields') or []), 'groups': d.get('groups') or [],
+                             'items': 0, 'rows': d.get('groups') or []})
         except Exception as e:
             info.update({'parsed': False, 'error': '%s: %s' % (type(e).__name__, e)})
         progress.append(info)
@@ -1047,9 +1067,11 @@ def _finish_download(sess: Path, owner: str, title: str, entry: dict[str, Any], 
     progress_candidates = [p for p in layout['progress'] if p.get('parsed')]
     progress_candidates.sort(key=lambda p: (p.get('parser') != 'rtti', -int(p.get('items') or 0), p.get('path') or ''))
     progress = progress_candidates[0] if progress_candidates else None
+    game_key = (progress or {}).get('game') or gameformats.game_for_title(title) or 'dl2'
     entry_meta = {
         'id': sid, 'source': 'ps5', 'createdAt': datetime.now(timezone.utc).isoformat(timespec='seconds'),
-        'title': title, 'titleRegion': DL2_TITLES.get(title), 'owner': owner, 'ownerName': uname,
+        'game': game_key, 'gameName': gameformats.game_name(game_key),
+        'title': title, 'titleRegion': gameformats.REGIONS.get(title), 'owner': owner, 'ownerName': uname,
         'entryId': entry.get('id'), 'console': {k: console.get(k) for k in ('host', 'name', 'hostId', 'firmware')},
         'firmwareDisplay': firmware_display(console.get('firmware')),
         'accountId': account_id, 'imageFile': dec['imageFileRel'], 'companion': dec['companionRel'],
@@ -1072,8 +1094,8 @@ def _finish_download(sess: Path, owner: str, title: str, entry: dict[str, Any], 
         d['running'] = False
         STATE['stage'] = 'downloaded' if progress else 'unsupported_layout'
         if not progress:
-            msg = ('The decrypted files do not contain a Dying Light 2 progress save that this parser '
-                   'recognises. The untouched original is kept; see docs/dl2-ps5-layout.md.')
+            msg = ('The decrypted files do not contain a Dying Light 2 / The Beast progress save that this '
+                   'parser recognises. The untouched original is kept; see docs/dl2-ps5-layout.md.')
             STATE['error'] = {'code': 'unsupported_save_layout', 'message': msg}
             d['error'] = msg
             return
@@ -1183,11 +1205,13 @@ def download_job(console: dict[str, Any]) -> None:
             elif t == 'entries':
                 users = ev.get('users') or []
                 dl_entries = [e for e in (ev.get('entries') or [])
-                              if e.get('kind') == 'save' and str(e.get('title', '')).upper() in DL2_TITLES]
+                              if e.get('kind') == 'save' and str(e.get('title', '')).upper() in SUPPORTED_TITLES]
                 with LOCK:
                     STATE['download']['entries'] = [
                         {'id': e.get('id'), 'owner': e.get('owner'), 'title': e.get('title'),
-                         'titleRegion': DL2_TITLES.get(str(e.get('title', '')).upper()),
+                         'titleRegion': gameformats.REGIONS.get(str(e.get('title', '')).upper()),
+                         'game': gameformats.game_for_title(e.get('title')),
+                         'gameName': gameformats.game_name(gameformats.game_for_title(e.get('title'))),
                          'size': e.get('size'), 'name': next((u.get('name') for u in users
                                                               if str(u.get('id', '')).lower() == str(e.get('owner', '')).lower()), '')}
                         for e in dl_entries]
@@ -1212,11 +1236,13 @@ def download_job(console: dict[str, Any]) -> None:
                 # several accounts / title copies: ask the user
                 names = {str(u.get('id', '')).lower(): u.get('name') for u in users}
                 accounts = [{'owner': o, 'title': t, 'name': names.get(o) or o,
-                             'titleRegion': DL2_TITLES.get(t)} for o, t in groups]
+                             'titleRegion': gameformats.REGIONS.get(t),
+                             'game': gameformats.game_for_title(t),
+                             'gameName': gameformats.game_name(gameformats.game_for_title(t))} for o, t in groups]
                 with LOCK:
                     STATE['download']['accounts'] = accounts
                     STATE['download']['stage'] = 'choose_account'
-                    STATE['download']['message'] = 'This PS5 has Dying Light 2 saves for more than one account. Which one?'
+                    STATE['download']['message'] = 'This PS5 has Dying Light saves for more than one account or game. Which one?'
                     CHOICE['owner'] = None
                     CHOICE['title'] = None
                     CHOICE['event'].clear()
@@ -1254,7 +1280,7 @@ def download_job(console: dict[str, Any]) -> None:
         if CANCEL.is_set():
             raise AppError('cancelled', 'Download cancelled')
         if no_save:
-            raise AppError('no_dl2_save', 'No Dying Light 2 save was found on your PS5. Save your game in DL2 first.')
+            raise AppError('no_supported_save', 'No Dying Light 2 or Dying Light: The Beast save was found on your PS5. Save your game on the PS5 first.')
         if err:
             raise AppError('download_failed', err)
         if rc != 0 or not chosen:
@@ -1374,7 +1400,7 @@ def open_save_from_session(entry: dict[str, Any], load_edited: bool = True) -> N
         path = edited if (load_edited and edited.is_file()) else original
         if not path.is_file():
             raise AppError('not_found', 'The save file is missing from the library folder')
-        save = dl2save.loadSaveFile(path)
+        save = gameformats.loadSaveFile(path, game=entry.get('game'), title=entry.get('title'))
         with LOCK:
             OPEN['session'] = entry
             OPEN['save'] = save
@@ -1397,7 +1423,7 @@ def open_save_from_session(entry: dict[str, Any], load_edited: bool = True) -> N
     path = edited if (load_edited and edited.is_file()) else decrypted
     if not path.is_file():
         raise AppError('not_found', 'The decrypted progress file is missing; download again or check the library folder')
-    save = dl2save.loadSaveFile(path)
+    save = gameformats.loadSaveFile(path, game=entry.get('game'), title=entry.get('title'))
     if load_edited and edited.is_file():
         cj = sess / 'changes.json'
         if cj.is_file():
@@ -1422,7 +1448,7 @@ def open_save_from_session(entry: dict[str, Any], load_edited: bool = True) -> N
         if prepared is not None:
             STATE['send'] = {'stage': 'prepared',
                              'message': 'Encrypted replacement is ready (reusing the prepared GarlicSaves image). '
-                                        'DELETE the Dying Light 2 save on your PS5 first, then send.',
+                                        'DELETE the Dying Light save on your PS5 first, then send.',
                              'restoreMode': False, 'deleteConfirmed': False, 'encrypted': True,
                              'canStart': True, 'error': None, 'sessionId': sid,
                              'firmwareBad': firmware_bad(fw),
@@ -1438,10 +1464,16 @@ def open_save_from_session(entry: dict[str, Any], load_edited: bool = True) -> N
         add_log('Warning: no PSN account ID found in the transfer metadata for this download; encrypt cannot run.')
 
 
-def require_open() -> tuple[dict[str, Any], dl2save.SaveFile]:
+def require_open() -> tuple[dict[str, Any], Any]:
     if OPEN.get('save') is None or not OPEN.get('session'):
         raise AppError('no_open_save', 'Open a PC save or a downloaded PS5 save first')
     return OPEN['session'], OPEN['save']
+
+
+def require_dl2(save: Any) -> None:
+    if not isinstance(save, dl2save.SaveFile):
+        raise AppError('wrong_game', 'This editor action is only available for Dying Light 2 saves. '
+                       'For The Beast / Dying Light 1 use the field table on the Edit screen.')
 
 
 def apply_open() -> Path:
@@ -1468,7 +1500,7 @@ def apply_open() -> Path:
     entry = dict(entry)
     entry.update({'edited': True, 'updatedAt': datetime.now(timezone.utc).isoformat(timespec='seconds'),
                   'changes': list(save.changes), 'version': save.version, 'parser': save.parser,
-                  'gzip': save.gzipped, 'progressFile': rel})
+                  'gzip': save.gzipped, 'progressFile': rel, 'game': getattr(save, 'game', entry.get('game') or 'dl2')})
     _write_json(session_dir(sid) / 'changes.json', {'changes': save.changes, 'updatedAt': entry['updatedAt']})
     library_update(entry)
     OPEN['session'] = entry
@@ -1496,9 +1528,9 @@ def open_pc_bytes(name: str, data: bytes) -> dict[str, Any]:
         raise AppError('too_large', 'File is too large')
     # validate before creating session
     try:
-        save = dl2save.loadSave(data, name=name)
-    except dl2save.DL2Error as e:
-        raise AppError('invalid_save', '%s: %s' % (type(e).__name__, e))
+        save = gameformats.loadSave(data, name=name)
+    except Exception as e:
+        raise AppError(*gameformats.describe_error(e))
     sid = _new_session_id('pc')
     sess = session_dir(sid)
     orig = sess / 'original' / name
@@ -1507,6 +1539,7 @@ def open_pc_bytes(name: str, data: bytes) -> dict[str, Any]:
     entry = {
         'id': sid, 'source': 'pc', 'createdAt': datetime.now(timezone.utc).isoformat(timespec='seconds'),
         'title': None, 'owner': None, 'ownerName': None, 'progressFile': name,
+        'game': getattr(save, 'game', 'dl2'), 'gameName': gameformats.game_name(getattr(save, 'game', 'dl2')),
         'version': save.version, 'parser': save.parser, 'gzip': save.gzipped,
         'files': [{'path': name, 'size': len(data)}],
         'originalFiles': [{'path': name, 'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()}],
@@ -1525,7 +1558,7 @@ def open_pc_bytes(name: str, data: bytes) -> dict[str, Any]:
         STATE['send'] = {'stage': 'idle', 'message': 'Apply your edits to export the .sav.',
                          'restoreMode': False, 'deleteConfirmed': False, 'encrypted': False,
                          'canStart': False, 'error': None, 'sessionId': sid}
-    add_log('Opened PC save %s (%s, %d skills, %d items)' % (name, save.version, len(save.base_skills) + len(save.legend_skills), len(save.items)))
+    add_log('Opened PC save %s (%s, %s, %s)' % (name, getattr(save, 'game', 'dl2'), save.version, save.parser))
     return open_meta() or {}
 
 
@@ -1579,7 +1612,7 @@ def send_prepare_job(sid: str, allow_stale: bool = False) -> None:
                 STATE['send'].update({
                     'stage': 'prepared', 'encrypted': True, 'canStart': True, 'deleteConfirmed': False,
                     'message': 'Encrypted replacement is ready (reusing the prepared GarlicSaves image). '
-                               'DELETE the Dying Light 2 save on your PS5 first, then send.',
+                               'DELETE the Dying Light save on your PS5 first, then send.',
                     'error': None, 'sessionId': sid, 'restoreMode': False,
                     'allowStale': bool(allow_stale), **_stale_fields(entry)})
                 STATE['stage'] = 'send_ready'
@@ -1648,7 +1681,7 @@ def send_prepare_job(sid: str, allow_stale: bool = False) -> None:
         with LOCK:
             STATE['send'].update({
                 'stage': 'prepared', 'encrypted': True, 'canStart': True, 'deleteConfirmed': False,
-                'message': 'Encrypted replacement is ready. DELETE the Dying Light 2 save on your PS5 first, then send.',
+                'message': 'Encrypted replacement is ready. DELETE the Dying Light save on your PS5 first, then send.',
                 'error': None, 'sessionId': sid, 'restoreMode': False})
             STATE['stage'] = 'send_ready'
             STATE['error'] = None
@@ -1681,7 +1714,7 @@ def start_send_prepare(allow_stale: bool = False) -> None:
             STATE['send'].update({
                 'stage': 'prepared', 'encrypted': True, 'canStart': True, 'deleteConfirmed': False,
                 'message': 'Encrypted replacement is ready (reusing the prepared GarlicSaves image). '
-                           'DELETE the Dying Light 2 save on your PS5 first, then send.',
+                           'DELETE the Dying Light save on your PS5 first, then send.',
                 'error': None, 'sessionId': sid, 'restoreMode': False,
                 'allowStale': bool(allow_stale), **_stale_fields(latest)})
             STATE['stage'] = 'send_ready'
@@ -1851,7 +1884,7 @@ def send_job(sid: str, restore_mode: bool) -> None:
             raise AppError('send_failed', 'The transfer tool ended with code %d; see the log.' % rc)
         with LOCK:
             STATE['send'].update({'stage': 'sent', 'canStart': False, 'deleteConfirmed': True,
-                                  'message': 'Sent. Your PS5 will ask to restart; then launch Dying Light 2 and load the save.',
+                                  'message': 'Sent. Your PS5 will ask to restart; then launch the game and load the save.',
                                   'error': None})
             STATE['stage'] = 'sent'
         lib_entry = library_entry(sid) or {}
@@ -1887,7 +1920,7 @@ def send_job(sid: str, restore_mode: bool) -> None:
 
 def start_send(delete_confirmed: bool, allow_stale: bool = False) -> None:
     if delete_confirmed is not True:
-        raise AppError('delete_not_confirmed', 'Confirm that you deleted the Dying Light 2 save on your PS5 first')
+        raise AppError('delete_not_confirmed', 'Confirm that you deleted the Dying Light save on your PS5 first')
     with LOCK:
         s = STATE.get('send', {})
         sid = s.get('sessionId')
@@ -1923,7 +1956,7 @@ def restore_originals(sid: str) -> None:
     with LOCK:
         RESTORE['sessionId'] = sid
         STATE['send'] = {
-            'stage': 'prepared', 'message': 'Original save ready. DELETE the Dying Light 2 save on your PS5 first, then send.',
+            'stage': 'prepared', 'message': 'Original save ready. DELETE the Dying Light save on your PS5 first, then send.',
             'restoreMode': True, 'deleteConfirmed': False, 'encrypted': True, 'canStart': True,
             'error': None, 'sessionId': sid, 'firmwareBad': firmware_bad(fw),
             'allowStale': False, **_stale_fields(entry),
@@ -2201,6 +2234,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/save/skill':
                 body = self._json_body()
                 entry, save = require_open()
+                require_dl2(save)
                 ref = body.get('ref', body.get('name'))
                 value = body.get('value')
                 if not isinstance(value, int) or isinstance(value, bool):
@@ -2218,6 +2252,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/save/progression':
                 body = self._json_body()
                 entry, save = require_open()
+                require_dl2(save)
                 name = body.get('name')
                 level = body.get('level')
                 points = body.get('points')
@@ -2240,6 +2275,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/save/weapon-preset':
                 body = self._json_body()
                 entry, save = require_open()
+                require_dl2(save)
                 ref = body.get('ref')
                 if isinstance(ref, list):
                     ref = tuple(ref)
@@ -2258,9 +2294,29 @@ class Handler(BaseHTTPRequestHandler):
                     dl2save.WEAPON_PRESET_DURABILITY))
                 self._json(200, save_state())
                 return
+            if path == '/api/save/field':
+                body = self._json_body()
+                entry, save = require_open()
+                if isinstance(save, dl2save.SaveFile) or not hasattr(save, 'setField'):
+                    raise AppError('wrong_game', 'Field editing is for The Beast / Dying Light 1 saves; '
+                                   'use the Dying Light 2 item/skill editors for DL2 saves.')
+                path_f = body.get('path')
+                value = body.get('value')
+                if not isinstance(path_f, str) or not path_f:
+                    raise AppError('bad_request', 'field path is required')
+                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                    raise AppError('bad_request', 'value must be a number')
+                fld = save.setField(path_f, value)
+                with LOCK:
+                    STATE['open'] = open_meta()
+                    STATE['error'] = None
+                    STATE['message'] = 'Changed %s to %s' % (getattr(fld, 'path', path_f), getattr(fld, 'value', value))
+                self._json(200, save_state())
+                return
             if path == '/api/save/item':
                 body = self._json_body()
                 entry, save = require_open()
+                require_dl2(save)
                 ref = body.get('ref')
                 if isinstance(ref, list):
                     ref = tuple(ref)

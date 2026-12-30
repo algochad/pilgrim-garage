@@ -2,7 +2,7 @@
 window.I18N = {
   en: {
     appName: 'PILGRIM GARAGE',
-    tagline: 'Dying Light 2 save editor for retail PS5 and PC',
+    tagline: 'Dying Light 2, The Beast & Dying Light 1 save editor for retail PS5 and PC',
     modifiedNotice: 'Modified version of Save Garage — not the official Save Garage.',
     riskNotice: 'Edited saves may be flagged in online or co-op play. Keep edited saves offline / single-player. There is no ban guarantee. Back up your saves.',
     nav: { connect: '1 · Connect', signin: '2 · Sign in', pair: '3 · Pair', download: '4 · Download', edit: '5 · Edit', send: '6 · Send back', library: 'Saved Saves', safety: 'Safety / About' },
@@ -14,7 +14,7 @@ window.I18N = {
       found: 'Console', firmware: 'System software', paired: 'Paired', unpaired: 'Not paired', select: 'Select',
       unknownFw: 'Unknown firmware',
       pcTitle: 'Or open a PC .sav file (offline)',
-      pcHelp: 'Drop a Dying Light 2 .sav here, or choose a file. PC editing needs no network.',
+      pcHelp: 'Drop a Dying Light 2 / The Beast / Dying Light 1 .sav here, or choose a file. PC editing needs no network.',
       pickPc: 'Choose .sav file'
     },
     signin: {
@@ -39,15 +39,16 @@ window.I18N = {
       title: 'Download your save from the PS5',
       steps: ['Save your game on the PS5, then go to the PS5 home screen.', 'Click Download.', 'When the PS5 asks, hold its power button about a second and release. The console restarts into transfer mode, then restarts again when finished.'],
       start: 'Download', needPower: 'PS5 approval: when the console asks, hold its power button about a second and release.',
-      accounts: 'This PS5 has Dying Light 2 saves for several accounts. Which one?',
+      accounts: 'This PS5 has Dying Light saves for several accounts. Which one?',
       files: 'Decrypted files', none: 'No files yet', progress: 'Save file', layout: 'Layout discovery', openEditor: 'Continue to Edit',
       originalKept: 'The untouched encrypted original is stored on this computer before anything is decrypted. You can always send it back with "Put the originals back".'
     },
     edit: {
       title: 'Edit your save', noOpen: 'Open a PC .sav or download a PS5 save first.',
-      tabs: { skills: 'Skills', inventory: 'Inventory', unlockables: 'Unlockables', segments: 'Segments', changes: 'Change log' },
+      tabs: { skills: 'Skills', inventory: 'Inventory', unlockables: 'Unlockables', segments: 'Segments', fields: 'Fields', changes: 'Change log' },
       base: 'Base skills', legend: 'Legend skills', level: 'Level', seed: 'Seed', amount: 'Amount', durability: 'Durability', id: 'Item ID', swap: 'Swap ID',
-      searchItems: 'Filter items by name…', allRows: 'All tabs', unlockNote: 'Unlockables are read-only (not proven editable).',
+      searchItems: 'Filter items by name…', allRows: 'All tabs',
+      searchFields: 'Filter fields by name…', allGroups: 'All groups', field: 'Field', value: 'Value', fieldsHint: 'These games expose editable fields grouped by class/category. Change a value, click Apply (or Save edits). Unproven fields stay as the game wrote them.', unlockNote: 'Unlockables are read-only (not proven editable).',
       segments: 'SGDS / SGDD segments', offset: 'Offset', type: 'Type', size: 'Size', crc: 'CRC', status: 'Status', ok: 'OK', mismatch: 'MISMATCH', skipped: 'skipped',
       changes: 'Every change is listed here.', noChanges: 'No changes yet.', saveFirst: 'Save edits before sending back.',
       verified: 'Length unchanged · CRCs OK', unverified: 'Verification problem', parser: 'Parser', version: 'Version', gzip: 'gzip', crc: 'CRC',
@@ -55,10 +56,10 @@ window.I18N = {
     },
     send: {
       title: 'Send your edited save back to the PS5',
-      step1: 'First, DELETE the Dying Light 2 save on your PS5: Settings → Saved Data and Game/App Settings → Saved Data (PS5) → Delete. The transfer never overwrites an existing save, so the old one must be gone before you send.',
+      step1: 'First, DELETE the Dying Light save on your PS5: Settings → Saved Data and Game/App Settings → Saved Data (PS5) → Delete. The transfer never overwrites an existing save, so the old one must be gone before you send.',
       step2: 'On the PS5 open Data Transfer, pick "Pilgrim Garage", then Start Transfer. Do not press the console\'s power button during the transfer.',
-      prepare: 'Prepare encrypted save (uses 1 GarlicSaves encrypt job)', prepared: 'Encrypted replacement is ready.', checkbox: 'I deleted the Dying Light 2 save on my PS5',
-      send: 'Send save to PS5', restoreTitle: 'Restore the untouched original save', restoreHelp: 'This re-sends the original encrypted save from the library for the same account. Delete the Dying Light 2 save on the PS5 first.',
+      prepare: 'Prepare encrypted save (uses 1 GarlicSaves encrypt job)', prepared: 'Encrypted replacement is ready.', checkbox: 'I deleted the Dying Light save on my PS5',
+      send: 'Send save to PS5', restoreTitle: 'Restore the untouched original save', restoreHelp: 'This re-sends the original encrypted save from the library for the same account. Delete the Dying Light save on the PS5 first.',
       firmwareBad: 'Send back is refused on PS5 system software 14.40 (reported broken). Download and edit still work.',
       noAccount: 'No PSN account ID was found in this download; encrypting is not possible.',
       staleTitle: 'OLDER DOWNLOAD',

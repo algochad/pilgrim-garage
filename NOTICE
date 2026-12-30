@@ -102,3 +102,25 @@ Dying Light 2 format research:
   (skills, inventory, progression). It is not included or copied into this repository; the
   parser in engine/dl2rtti.py is an independent Python implementation verified against the
   MIT-licensed sample saves.
+
+PILGRIM GARAGE — MULTI-GAME ADDITIONS (Dying Light: The Beast and Dying Light 1)
+
+Pilgrim Garage also supports Dying Light: The Beast (PS5 + PC) and Dying Light 1 (PC .sav).
+The format handling for these games was written with reference to:
+
+- Universal Save Editor by Lucasifium (https://github.com/Lucasifium/universal-save-editor),
+  licensed GNU GPL-3.0. Its Techland SGD object-stream handling (src/fmt/sgd.rs) and Dying Light 1
+  handler (src/fmt/dl1.rs) were used as the format reference and adapted into Python in
+  engine/sgdsave.py and engine/dl1save.py. Copyright remains with the Universal Save Editor
+  authors; those files are distributed under the same GPL-3.0 licence as the rest of this work.
+- SteffenL/file-format-docs (https://github.com/SteffenL/file-format-docs) for the Dying Light 2 /
+  The Beast save encoding (gzip + CRC-64/WE SGDS/SGDD) and the Dying Light 1 section/chunk layout.
+- zCaazual/Dying_Light_1_Save_Editor (https://github.com/zCaazual/Dying_Light_1_Save_Editor) was
+  reviewed as a capability reference only (closed source; no code or assets copied).
+- SaveTailor / SteffenL's Dying Light 2 & The Beast save editor pages were reviewed as feature
+  references only.
+
+PS5 support notes:
+- Dying Light: The Beast PS5 title IDs recognised: PPSA24002 (NA), PPSA24003 / PPSA24202 (EU).
+- Dying Light 1 on PS5 runs the PS4 build; its PS4 save format is NOT part of the PS5 Data
+  Transfer flow. Dying Light 1 support is therefore PC .sav only.
