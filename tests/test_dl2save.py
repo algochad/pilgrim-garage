@@ -472,7 +472,7 @@ def test_weapon_preset_swap_stats_rollback_and_row_guard():
     before_name = item.name
     out = s.applyWeaponPreset((wrow, s.rows[wrow].items.index(item)), 'wpn_2hs_i_fpp_r6')
     assert out.name == 'wpn_2hs_i_fpp_r6'
-    assert (out.chunk.level, out.chunk.seed, out.chunk.durability) == (5519, 22352, 1000.0)
+    assert (out.chunk.level, out.chunk.seed, out.chunk.durability) == (5519, 22352, 250.0)
     assert s.crc_ok() and len(s.data) == len(s.original_body)
     # roundtrip through serialization
     s2 = D.loadSave(s.serialize(), name='ghost.sav')
@@ -487,3 +487,20 @@ def test_weapon_preset_swap_stats_rollback_and_row_guard():
     other = next(i for i, r in enumerate(s.rows) if r.name != 'Weapons' and r.items)
     with pytest.raises(D.EditError):
         s.applyWeaponPreset((other, 0), 'wpn_2hs_i_fpp_r6')
+
+
+def test_katana_preset_swap_level_seed_durability_cap():
+    raw = GHOST.read_bytes()
+    s = D.loadSave(raw, name='ghost.sav')
+    wrow = next(i for i, r in enumerate(s.rows) if r.name == 'Weapons')
+    cands = [(i, it) for i, it in enumerate(s.rows[wrow].items) if it.name_capacity >= 26]
+    assert cands, 'sample must have a capacity >= 26 weapon'
+    si, item = cands[0]
+    for wid in ('wpn_15hs_m_fpp_wisekatana', 'wpn_15hs_b_fpp_redkatana'):
+        if len(wid) > item.name_capacity:
+            continue
+        out = s.applyWeaponPreset((wrow, si), wid)
+        assert out.name == wid and out.chunk.level == 5519
+        assert out.chunk.seed == 22352 and out.chunk.durability == 250.0
+        assert s.crc_ok() and len(s.data) == len(s.original_body)
+        break

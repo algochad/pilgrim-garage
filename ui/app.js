@@ -17,13 +17,40 @@ let weaponTargetId = null;
 let busy = false;
 
 const WEAPON_PRESETS = [
-  {id: 'wpn_15hs_d_fpp_r6', label: 'wpn_15hs_d_fpp_r6 — 1.5H blade r6 (needs cap 17)'},
-  {id: 'wpn_2hs_i_fpp_r6', label: 'wpn_2hs_i_fpp_r6 — 2H sword r6 (needs cap 16)'},
-  {id: 'wpn_2hb_n_fpp_r6', label: 'wpn_2hb_n_fpp_r6 — 2H blunt r6 (needs cap 16)'},
-  {id: 'wpn_1hs_axe_p_fpp_r6_dukes', label: 'wpn_1hs_axe_p_fpp_r6_dukes — 1H axe Dukes r6 (needs cap 26)'},
-  {id: 'wpn_1hs_mach_s_fpp_r6_dukes', label: 'wpn_1hs_mach_s_fpp_r6_dukes — 1H machete Dukes r6 (needs cap 27)'},
-  {id: 'wpn_1hb_mace_b_fpp_r5_renegades', label: 'wpn_1hb_mace_b_fpp_r5_renegades — 1H mace Renegades r5 (needs cap 31)'},
+  {id: 'wpn_15hs_m_fpp_wisekatana_Rare', name: 'Wise Katana — Rare', label: 'Wise Katana (Rare)'},
+  {id: 'wpn_15hs_m_fpp_wisekatana', name: 'Wise Katana — Ronin DLC', label: 'Wise Katana'},
+  {id: 'wpn_15hs_b_fpp_redkatana', name: 'Red Katana', label: 'Red Katana'},
+  {id: 'wpn_15hs_d_fpp_r6', name: '1.5H Sword — high-level r6', label: '1.5H Sword (r6)'},
+  {id: 'wpn_2hs_i_fpp_r6', name: '2H Sword (r6)', label: '2H Sword (r6)'},
+  {id: 'wpn_2hb_n_fpp_r6', name: '2H Blunt / Hammer (r6)', label: '2H Blunt (r6)'},
+  {id: 'wpn_1hs_axe_p_fpp_r6_dukes', name: '1H Axe — Dukes (r6)', label: '1H Axe — Dukes'},
+  {id: 'wpn_1hs_mach_s_fpp_r6_dukes', name: '1H Machete — Dukes (r6)', label: '1H Machete — Dukes'},
+  {id: 'wpn_1hb_mace_b_fpp_r5_renegades', name: '1H Mace — Renegades (r5)', label: '1H Mace — Renegades'},
 ];
+
+function weaponDisplayName(id) {
+  const names = {
+    'Melee_Fists': 'Fists (unarmed)',
+    'wpn_15hs_m_fpp_wisekatana_Rare': 'Wise Katana (Rare)',
+    'wpn_15hs_m_fpp_wisekatana': 'Wise Katana',
+    'wpn_15hs_b_fpp_redkatana': 'Red Katana',
+    'wpn_15hs_b_fpp_redkatana_Exotic': 'Red Katana (Exotic)',
+    'wpn_15hs_m_fpp_wisekatana_Legendary': 'Wise Katana (Legendary)',
+    'wpn_15hs_d_fpp_r6': '1.5H Sword (r6)',
+    'wpn_15hs_d_fpp_r5': '1.5H Sword (r5)',
+    'wpn_2hs_i_fpp_r6': '2H Sword (r6)',
+    'wpn_2hs_i_Rare': '2H Sword (Rare)',
+    'wpn_2hb_n_fpp_r6': '2H Blunt (r6)',
+  };
+  if (names[id]) return names[id];
+  let t = String(id || '').replace(/^wpn_/, '').replace(/_fpp_/g, ' · ');
+  t = t.replace(/_dukes$/i, ' — Dukes').replace(/_renegades$/i, ' — Renegades').replace(/_pk$/i, ' — PK');
+  t = t.replace(/^1hs\b/i, '1H Slash').replace(/^1hb\b/i, '1H Blunt').replace(/^2hs\b/i, '2H Slash')
+       .replace(/^2hb\b/i, '2H Blunt').replace(/^15hs\b/i, '1.5H Slash');
+  t = t.replace(/_mach_/i, ' Machete ').replace(/_axe_/i, ' Axe ').replace(/_mace_/i, ' Mace ')
+       .replace(/_ham_/i, ' Hammer ').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+  return t;
+}
 
 function toast(msg) {
   const el = $('#toast');
@@ -319,22 +346,27 @@ function renderEdit() {
     if (wRowIdx >= 0 && rows[wRowIdx].items.length) {
       const wItems = rows[wRowIdx].items.map((it, si) => ({si, it}));
       if (weaponSourceIdx === null || !wItems.some(w => w.si === weaponSourceIdx)) {
-        const pool = wItems.filter(w => w.it.nameCapacity >= 16);
+        // Default to a weak weapon whose record capacity can hold a katana (>= 25 chars)
+        // when one exists; otherwise the weakest fitting weapon >= 16.
+        const katanaPool = wItems.filter(w => w.it.nameCapacity >= 25 && w.it.chunk.level < 2000);
+        const pool = katanaPool.length ? katanaPool : wItems.filter(w => w.it.nameCapacity >= 16);
         const pick = (pool.length ? pool : wItems).slice().sort((a, b) =>
-          (a.it.chunk.level - b.it.chunk.level) || ((a.it.chunk.durability || 0) - (b.it.chunk.durability || 0)))[0];
+          (a.it.chunk.level - b.it.chunk.level) || ((a.it.chunk.durability ?? 0) - (b.it.chunk.durability ?? 0)))[0];
         weaponSourceIdx = pick ? pick.si : null;
       }
       const src = wItems.find(w => w.si === weaponSourceIdx);
       if (src) {
         const fits = WEAPON_PRESETS.filter(p => p.id.length <= src.it.nameCapacity);
         if (!fits.some(p => p.id === weaponTargetId)) weaponTargetId = fits.length ? fits[0].id : null;
+        const sortedSources = wItems.slice().sort((a, b) =>
+          (b.it.nameCapacity - a.it.nameCapacity) || (a.it.chunk.level - b.it.chunk.level));
         weaponPanel = `<div class="panel"><div class="row">
           <b>Weapon quick replace</b>
-          <label>Replace <select id="wp-source">${wItems.map(w => `<option value="${w.si}" ${w.si === weaponSourceIdx ? 'selected' : ''}>${esc(w.it.name)} · cap ${w.it.nameCapacity} · Level ${w.it.chunk.level}</option>`).join('')}</select></label>
-          <label>with <select id="wp-target">${fits.map(p => `<option value="${esc(p.id)}" ${p.id === weaponTargetId ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}</select></label>
+          <label>Replace <select id="wp-source">${sortedSources.map(w => `<option value="${w.si}" ${w.si === weaponSourceIdx ? 'selected' : ''}>${esc(weaponDisplayName(w.it.name))} (${esc(w.it.name)}) · capacity ${w.it.nameCapacity} · Level ${w.it.chunk.level} · Durability ${Math.round(w.it.chunk.durability ?? 0)}</option>`).join('')}</select></label>
+          <label>with <select id="wp-target">${fits.map(p => `<option value="${esc(p.id)}" ${p.id === weaponTargetId ? 'selected' : ''}>${esc(p.name)} — needs capacity ≥ ${p.id.length} (${esc(p.id)})</option>`).join('')}</select></label>
           <button id="wp-apply" class="primary" ${fits.length ? '' : 'disabled'}>Swap + max stats</button>
-          <span class="muted">Auto-sets ID + Level 5519 + Seed 22352 + Durability 1000. Click Save edits afterwards.</span>
-        </div>${fits.length ? '' : '<p class="muted">No preset ID fits this weapon\'s record capacity.</p>'}</div>`;
+          <span class="muted">Auto-sets weapon ID + Level 5519 + Seed 22352 + Durability 250 (max). Click Save edits afterwards.</span>
+        </div>${fits.length ? '' : '<p class="muted">No preset ID fits this weapon\'s record capacity. Pick a weapon with a larger capacity (e.g. 26–31) to select a katana.</p>'}</div>`;
       }
     }
     body.innerHTML = `<div class="tab-body">

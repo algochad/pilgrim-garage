@@ -878,7 +878,7 @@ def _scan_segments(data: bytes | bytearray) -> list[Segment]:
 
 WEAPON_PRESET_LEVEL = 5519      # raw m_Seed level field: item level 21 (>>8) + 0x8F rarity/stats bits
 WEAPON_PRESET_SEED = 22352      # community "legendary stats" weapon seed (Marcel-TO DL2_Save_Editor FAQ)
-WEAPON_PRESET_DURABILITY = 1000.0
+WEAPON_PRESET_DURABILITY = 250.0   # observed max weapon durability in DL2 (user-confirmed)
 
 
 class SaveFile:

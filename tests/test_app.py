@@ -416,5 +416,5 @@ def test_weapon_preset_endpoint_swaps_and_sets_stats(app):
     got = ss['save']['rows'][ri]['items'][si]
     assert got['name'] == 'wpn_2hs_i_fpp_r6'
     assert got['chunk']['level'] == 5519 and got['chunk']['seed'] == 22352
-    assert abs(got['chunk']['durability'] - 1000.0) < 0.01
+    assert abs(got['chunk']['durability'] - 250.0) < 0.01
     assert ss['open']['changes'] >= 1 and ss['open']['crcOk'] is True
