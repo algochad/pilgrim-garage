@@ -61,13 +61,21 @@ window.I18N = {
       send: 'Send save to PS5', restoreTitle: 'Restore the untouched original save', restoreHelp: 'This re-sends the original encrypted save from the library for the same account. Delete the Dying Light 2 save on the PS5 first.',
       firmwareBad: 'Send back is refused on PS5 system software 14.40 (reported broken). Download and edit still work.',
       noAccount: 'No PSN account ID was found in this download; encrypting is not possible.',
+      staleTitle: 'OLDER DOWNLOAD',
+      staleHelp: 'This is Download {m} of {n}. A newer download exists: Download {k}. Open Download {k} in Saved Saves to edit and send the current PS5 save.',
+      allowStale: 'Use this older download anyway',
       openFirst: 'Download and edit a PS5 save first.'
     },
     library: {
       title: 'Saved Saves', empty: 'No saves yet. Connect your PS5 or drop a PC save file here.',
       source: 'Source', created: 'Downloaded', titleId: 'Title', owner: 'Account', status: 'Status', files: 'Files',
       statuses: { downloaded: 'Original kept', edited: 'Edited', sent: 'Sent back', unsupported_layout: 'Unrecognised layout' },
-      ps5: 'PS5', pc: 'PC', restoreDone: 'Original restored', editedAt: 'Edited'
+      ps5: 'PS5', pc: 'PC', restoreDone: 'Original restored', editedAt: 'Edited',
+      latestBadge: 'LATEST DOWNLOAD', olderBadge: 'OLDER DOWNLOAD',
+      olderWarn: 'A newer download exists: Download {n}. Open Download {n} to edit and send the current PS5 save. This is Download {m}.',
+      versionHistory: 'Version history', modifications: 'Modifications', noMods: 'No edits saved in this download.',
+      editLatest: 'Edit latest download', openOlder: 'Open older download',
+      tDownloaded: 'Downloaded', tEdited: 'Edited', tPrepared: 'Prepared encrypted save', tSent: 'Sent to PS5', tRestored: 'Original restored'
     },
     safety: {
       title: 'What leaves this computer', subtitle: 'Network calls go only to garlicsaves.com and your PS5 on the local network. Nothing else.',

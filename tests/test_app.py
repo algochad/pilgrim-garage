@@ -436,3 +436,38 @@ def test_rate_limit_text_includes_retry_window():
     t = dl2app._rate_limit_text('[keys] Key service: rate limited by GarlicSaves (retry after 37309 s; free_ppr_network_limit)')
     assert '10 h 21 min' in t and 'prepared save is reused' in t
     assert 'Wait until then' in dl2app._rate_limit_text('rate limited by GarlicSaves')
+
+
+def test_library_versions_tree_latest_and_stale_guard(app):
+    base, data = app
+    old = {'id': '20261230-220000', 'source': 'ps5', 'createdAt': '2026-12-30T14:00:00+00:00',
+           'title': 'PPSA02261', 'owner': '1584fb52', 'ownerName': 'tester',
+           'console': {'name': 'PS5-994', 'hostId': 'c0151b18f270', 'host': '192.168.1.85'},
+           'imageFile': 'sdimg_DATA', 'progressFile': 'sdimg_DATA/save_main_0.sav',
+           'changes': [{'kind': 'progression', 'target': 'progression:Traversal', 'field': 'level', 'old': 4, 'new': 25}],
+           'edited': True, 'status': 'downloaded'}
+    new = {'id': '20261231-100000', 'source': 'ps5', 'createdAt': '2026-12-31T10:00:00+00:00',
+           'title': 'PPSA02261', 'owner': '1584fb52', 'ownerName': 'tester',
+           'console': {'name': 'PS5-994', 'hostId': 'c0151b18f270', 'host': '192.168.1.85'},
+           'imageFile': 'sdimg_DATA', 'progressFile': 'sdimg_DATA/save_main_0.sav',
+           'changes': [], 'edited': False, 'status': 'downloaded'}
+    dl2app.library_update(new)
+    dl2app.library_update(old)
+    st, _h, js = get(base, '/api/state')
+    lib = json.loads(js)['library']
+    by = {e['id']: e for e in lib}
+    assert by[old['id']]['downloadNumber'] == 1 and by[old['id']]['isLatest'] is False
+    assert by[old['id']]['newerId'] == new['id'] and by[old['id']]['newerNumber'] == 2
+    assert by[new['id']]['downloadNumber'] == 2 and by[new['id']]['isLatest'] is True
+    assert by[old['id']]['groupKey'] == by[new['id']]['groupKey']
+    assert by[old['id']]['changes'][0]['field'] == 'level'
+    with pytest.raises(dl2app.AppError) as ei:
+        dl2app._check_stale(old['id'])
+    assert ei.value.code == 'stale_download' and 'Download 2' in ei.value.detail
+    dl2app._check_stale(old['id'], allow_stale=True)      # explicit override accepted
+    dl2app._check_stale(new['id'])                        # latest is allowed
+    dl2app.STATE['send'] = {'stage': 'prepared', 'canStart': True, 'deleteConfirmed': False,
+                            'sessionId': new['id'], 'allowStale': False}
+    st, res = post_json(base, '/api/send/confirm', {'allowStale': True})
+    assert st == 200 and res['send']['allowStale'] is True
+    assert res['send']['deleteConfirmed'] is False

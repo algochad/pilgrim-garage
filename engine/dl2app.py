@@ -261,6 +261,93 @@ def library_entry(sid: str) -> dict[str, Any] | None:
     return None
 
 
+def _ps5_group_key(e: dict[str, Any]) -> str:
+    con = e.get('console') or {}
+    return 'ps5|%s|%s|%s' % (
+        con.get('hostId') or con.get('host') or con.get('name') or '',
+        e.get('owner') or '', e.get('title') or '')
+
+
+def _enrich_library(entries: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    raw = entries if entries is not None else load_library()
+    out: list[dict[str, Any]] = []
+    for e in raw:
+        x = dict(e)
+        if x.get('source') == 'ps5':
+            x['groupKey'] = _ps5_group_key(x)
+            con = x.get('console') or {}
+            x['groupLabel'] = ' · '.join(str(v) for v in (
+                con.get('name') or con.get('hostId') or 'PS5', x.get('title') or '',
+                x.get('ownerName') or x.get('owner') or '') if v)
+            if not isinstance(x.get('changes'), list):
+                cj = session_dir(str(x.get('id') or '')) / 'changes.json'
+                if cj.is_file():
+                    try:
+                        saved = json.loads(cj.read_text(encoding='utf-8')).get('changes')
+                        if isinstance(saved, list):
+                            x['changes'] = saved
+                    except (OSError, ValueError):
+                        pass
+        else:
+            x['groupKey'] = 'pc|' + str(x.get('id') or '')
+            x['groupLabel'] = 'PC save · ' + str(x.get('progressFile') or x.get('id') or '')
+            x['isLatest'] = True
+        out.append(x)
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for x in out:
+        if x.get('source') == 'ps5':
+            groups.setdefault(x['groupKey'], []).append(x)
+    for key, items in groups.items():
+        items.sort(key=lambda z: (str(z.get('createdAt') or ''), str(z.get('id') or '')))
+        n = len(items)
+        for i, e in enumerate(items, 1):
+            e['downloadNumber'] = i
+            e['totalDownloads'] = n
+            e['isLatest'] = (i == n)
+            e['latestId'] = items[-1].get('id')
+            e['newerId'] = items[i].get('id') if i < n else None
+            e['newerNumber'] = (i + 1) if i < n else None
+    out.sort(key=lambda z: (str(z.get('createdAt') or ''), str(z.get('id') or '')), reverse=True)
+    return out
+
+
+def _enriched_entry(sid: str) -> dict[str, Any] | None:
+    for e in _enrich_library():
+        if e.get('id') == sid:
+            return e
+    return None
+
+
+def _stale_message(entry: dict[str, Any]) -> str:
+    return ('This is an OLDER download (Download %s of %s). A newer download exists: Download %s. '
+            'Open Download %s in Saved Saves to edit and send the current save from your PS5. '
+            'To send this older download anyway, tick "Use this older download anyway".'
+            % (entry.get('downloadNumber', '?'), entry.get('totalDownloads', '?'),
+               entry.get('newerNumber', '?'), entry.get('newerNumber', '?')))
+
+
+def _check_stale(sid: str, allow_stale: bool = False) -> None:
+    if allow_stale:
+        return
+    entry = _enriched_entry(sid)
+    if not entry or entry.get('source') != 'ps5':
+        return
+    if not entry.get('isLatest', True):
+        raise AppError('stale_download', _stale_message(entry))
+
+
+def _stale_fields(entry: dict[str, Any]) -> dict[str, Any]:
+    if entry.get('source') != 'ps5':
+        return {'downloadNumber': None, 'totalDownloads': None, 'isLatest': True,
+                'stale': False, 'newerId': None, 'newerNumber': None}
+    return {'downloadNumber': entry.get('downloadNumber'),
+            'totalDownloads': entry.get('totalDownloads'),
+            'isLatest': entry.get('isLatest', True),
+            'stale': not entry.get('isLatest', True),
+            'latestId': entry.get('latestId') or entry.get('id'),
+            'newerId': entry.get('newerId'), 'newerNumber': entry.get('newerNumber')}
+
+
 def session_dir(sid: str) -> Path:
     return data_dir() / 'library' / sid
 
@@ -482,7 +569,7 @@ def refresh_public() -> None:
     STATE['signedIn'] = bool(c.signed_in)
     STATE['username'] = c.username
     STATE['keySource'] = c.key_source
-    STATE['library'] = list(reversed(load_library()))
+    STATE['library'] = _enrich_library()
     con = STATE.get('console')
     if con:
         STATE['console'] = console_public(con)
@@ -1235,7 +1322,7 @@ def choose_account(owner: Any, title: Any) -> None:
 # --------------------------------------------------------------------------- open / edit
 
 def _library_session_entry(sid: str) -> dict[str, Any]:
-    e = library_entry(sid)
+    e = _enriched_entry(sid)
     if not e:
         raise AppError('not_found', 'That save is not in your library')
     return e
@@ -1331,6 +1418,7 @@ def open_save_from_session(entry: dict[str, Any], load_edited: bool = True) -> N
         fw = (entry.get('console') or {}).get('firmware')
         can_prepare = bool(entry.get('accountId') and entry.get('imageFile'))
         prepared = _prepared_image(sess, entry, edited if edited.is_file() else decrypted)
+        stale = _stale_fields(entry)
         if prepared is not None:
             STATE['send'] = {'stage': 'prepared',
                              'message': 'Encrypted replacement is ready (reusing the prepared GarlicSaves image). '
@@ -1338,14 +1426,14 @@ def open_save_from_session(entry: dict[str, Any], load_edited: bool = True) -> N
                              'restoreMode': False, 'deleteConfirmed': False, 'encrypted': True,
                              'canStart': True, 'error': None, 'sessionId': sid,
                              'firmwareBad': firmware_bad(fw),
-                             'canPrepare': can_prepare}
+                             'canPrepare': can_prepare, 'allowStale': False, **stale}
         else:
             STATE['send'] = {'stage': 'idle',
                              'message': 'Apply your edits, then prepare the encrypted save for your PS5.',
                              'restoreMode': False, 'deleteConfirmed': False, 'encrypted': False,
                              'canStart': False, 'error': None, 'sessionId': sid,
                              'firmwareBad': firmware_bad(fw),
-                             'canPrepare': can_prepare}
+                             'canPrepare': can_prepare, 'allowStale': False, **stale}
     if not entry.get('accountId'):
         add_log('Warning: no PSN account ID found in the transfer metadata for this download; encrypt cannot run.')
 
@@ -1454,23 +1542,27 @@ def _session_info(sid: str) -> dict[str, Any]:
     info = _read_json(session_dir(sid) / 'session.json', {})
     if not isinstance(info, dict):
         info = {}
-    lib_entry = library_entry(sid) or {}
+    lib_entry = _enriched_entry(sid) or library_entry(sid) or {}
     merged = dict(lib_entry)
     merged.update(info)
     return merged
 
 
-def send_prepare_job(sid: str) -> None:
+def send_prepare_job(sid: str, allow_stale: bool = False) -> None:
     try:
         with LOCK:
             STATE['send'].update({'stage': 'preparing', 'message': 'Encrypting your edited save on GarlicSaves…',
                                   'error': None, 'encrypted': False, 'deleteConfirmed': False,
-                                  'restoreMode': False, 'canStart': False, 'sessionId': sid})
+                                  'restoreMode': False, 'canStart': False, 'sessionId': sid,
+                                  'allowStale': bool(allow_stale)})
             STATE['stage'] = 'sending_prepare'
             STATE['error'] = None
         entry = _session_info(sid)
         if entry.get('source') != 'ps5':
             raise AppError('bad_request', 'Only PS5 downloads can be prepared for the console')
+        _check_stale(sid, allow_stale)
+        with LOCK:
+            STATE['send'].update(_stale_fields(entry))
         fw = (entry.get('console') or {}).get('firmware')
         if fw and firmware_bad(fw):
             raise AppError('firmware_bad', 'PS5 system software %s has a reported send-back problem; refusing to prepare.'
@@ -1488,7 +1580,8 @@ def send_prepare_job(sid: str) -> None:
                     'stage': 'prepared', 'encrypted': True, 'canStart': True, 'deleteConfirmed': False,
                     'message': 'Encrypted replacement is ready (reusing the prepared GarlicSaves image). '
                                'DELETE the Dying Light 2 save on your PS5 first, then send.',
-                    'error': None, 'sessionId': sid, 'restoreMode': False})
+                    'error': None, 'sessionId': sid, 'restoreMode': False,
+                    'allowStale': bool(allow_stale), **_stale_fields(entry)})
                 STATE['stage'] = 'send_ready'
                 STATE['error'] = None
             add_log('Reusing prepared encrypted save for %s (no new GarlicSaves job)' % rel)
@@ -1570,7 +1663,7 @@ def send_prepare_job(sid: str) -> None:
         add_log('Prepare failed: %s' % (d.get('message') or d.get('code')))
 
 
-def start_send_prepare() -> None:
+def start_send_prepare(allow_stale: bool = False) -> None:
     with LOCK:
         entry, save = require_open()
         if entry.get('source') != 'ps5':
@@ -1578,16 +1671,19 @@ def start_send_prepare() -> None:
         sid = entry['id']
         if STATE.get('send', {}).get('stage') == 'preparing':
             raise AppError('busy', 'Already preparing the encrypted save')
+        latest = _enriched_entry(sid) or entry
+        _check_stale(sid, allow_stale)
         sess = session_dir(sid)
         rel = entry.get('progressFile')
         edited = sess / 'edited' / rel
         pending = OPEN.get('save') is not None and OPEN['save'].modified()
-        if not pending and _prepared_image(sess, entry, edited) is not None:
+        if not pending and _prepared_image(sess, latest, edited) is not None:
             STATE['send'].update({
                 'stage': 'prepared', 'encrypted': True, 'canStart': True, 'deleteConfirmed': False,
                 'message': 'Encrypted replacement is ready (reusing the prepared GarlicSaves image). '
                            'DELETE the Dying Light 2 save on your PS5 first, then send.',
-                'error': None, 'sessionId': sid, 'restoreMode': False})
+                'error': None, 'sessionId': sid, 'restoreMode': False,
+                'allowStale': bool(allow_stale), **_stale_fields(latest)})
             STATE['stage'] = 'send_ready'
             STATE['error'] = None
             STATE['message'] = 'Encrypted replacement is ready.'
@@ -1597,7 +1693,7 @@ def start_send_prepare() -> None:
         CANCEL.clear()
         STATE['error'] = None
         STATE['message'] = 'Preparing the encrypted save on GarlicSaves…'
-    threading.Thread(target=send_prepare_job, args=(sid,), daemon=True).start()
+    threading.Thread(target=send_prepare_job, args=(sid, allow_stale), daemon=True).start()
 
 
 def _upload_metadata(up: Path, lib: Path, owner: str, uname: str, entry_id: int) -> tuple[Path, Path]:
@@ -1789,7 +1885,7 @@ def send_job(sid: str, restore_mode: bool) -> None:
                 pass
 
 
-def start_send(delete_confirmed: bool) -> None:
+def start_send(delete_confirmed: bool, allow_stale: bool = False) -> None:
     if delete_confirmed is not True:
         raise AppError('delete_not_confirmed', 'Confirm that you deleted the Dying Light 2 save on your PS5 first')
     with LOCK:
@@ -1802,6 +1898,11 @@ def start_send(delete_confirmed: bool) -> None:
             raise AppError('not_prepared', 'Prepare the encrypted save first')
         if s.get('stage') in ('sending', 'preparing'):
             raise AppError('busy', 'A transfer is already running')
+        if not restore:
+            _check_stale(sid, allow_stale)
+            latest = _enriched_entry(sid)
+            if latest:
+                s.update(_stale_fields(latest))
         check_ports()
         CANCEL.clear()
     threading.Thread(target=send_job, args=(sid, restore), daemon=True).start()
@@ -1825,6 +1926,7 @@ def restore_originals(sid: str) -> None:
             'stage': 'prepared', 'message': 'Original save ready. DELETE the Dying Light 2 save on your PS5 first, then send.',
             'restoreMode': True, 'deleteConfirmed': False, 'encrypted': True, 'canStart': True,
             'error': None, 'sessionId': sid, 'firmwareBad': firmware_bad(fw),
+            'allowStale': False, **_stale_fields(entry),
         }
         STATE['stage'] = 'send_ready'
         STATE['error'] = None
@@ -2217,26 +2319,29 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == '/api/send/confirm':
                 body = self._json_body()
-                want = body.get('deleteConfirmed') is True
                 with LOCK:
                     s = STATE.get('send') or {}
                     if not s.get('sessionId'):
                         raise AppError('bad_request', 'Nothing is ready to send')
                     if s.get('stage') in ('sending', 'preparing'):
                         raise AppError('busy', 'A transfer is already running')
-                    if want and not s.get('canStart'):
-                        raise AppError('not_prepared', 'Prepare the encrypted save first')
-                    s['deleteConfirmed'] = want
+                    if 'deleteConfirmed' in body:
+                        want = body.get('deleteConfirmed') is True
+                        if want and not s.get('canStart'):
+                            raise AppError('not_prepared', 'Prepare the encrypted save first')
+                        s['deleteConfirmed'] = want
+                    if 'allowStale' in body:
+                        s['allowStale'] = body.get('allowStale') is True
                 self._json(200, snapshot())
                 return
             if path == '/api/send/prepare':
                 body = self._json_body()
-                start_send_prepare()
+                start_send_prepare(body.get('allowStale') is True)
                 self._json(200, snapshot())
                 return
             if path == '/api/send/start':
                 body = self._json_body()
-                start_send(body.get('deleteConfirmed') is True)
+                start_send(body.get('deleteConfirmed') is True, body.get('allowStale') is True)
                 self._json(200, snapshot())
                 return
             if path == '/api/send/cancel':

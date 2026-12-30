@@ -510,6 +510,10 @@ function renderSend() {
   const restore = !!s.restoreMode;
   let html = '';
   if (s.firmwareBad) html += `<div class="callout danger">${esc(t('send.firmwareBad'))}</div>`;
+  if (s.stale && !restore) {
+    html += `<div class="callout danger"><b>${esc(t('send.staleTitle'))}</b> ${esc(t('send.staleHelp').replace('{m}', String(s.downloadNumber || '?')).replace('{n}', String(s.totalDownloads || '?')).replace('{k}', String(s.newerNumber || '?')))}</div>`;
+    html += `<label class="inline"><input type="checkbox" id="chk-stale" ${s.allowStale ? 'checked' : ''}> ${esc(t('send.allowStale'))}</label>`;
+  }
   if (restore) {
     html += `<div class="callout">${esc(t('send.restoreHelp'))}</div>`;
   } else {
@@ -526,8 +530,15 @@ function renderSend() {
   }
   html += `<div class="log-box">${esc((state.logs || []).slice(-25).join('\n'))}</div>`;
   body.innerHTML = html;
+  const staleChk = $('#chk-stale');
+  const allowStaleNow = () => !!(staleChk && staleChk.checked);
+  if (staleChk) staleChk.onchange = async () => {
+    const want = staleChk.checked;
+    try { state = await postJSON('/api/send/confirm', {allowStale: want}); renderSend(); }
+    catch (e) { staleChk.checked = !want; }
+  };
   const prep = $('#btn-prepare');
-  if (prep) prep.onclick = async () => { try { state = await postJSON('/api/send/prepare', {}); renderSend(); } catch (e) {} };
+  if (prep) prep.onclick = async () => { try { state = await postJSON('/api/send/prepare', {allowStale: allowStaleNow()}); renderSend(); } catch (e) {} };
   const chk = $('#chk-delete');
   const sendBtn = $('#btn-send');
   if (chk && sendBtn) {
@@ -548,7 +559,7 @@ function renderSend() {
     update();
     sendBtn.onclick = async () => {
       if (!chk.checked) { toast('Confirm the PS5 save is deleted first'); return; }
-      try { state = await postJSON('/api/send/start', {deleteConfirmed: true}); renderSend(); } catch (e) {}
+      try { state = await postJSON('/api/send/start', {deleteConfirmed: true, allowStale: allowStaleNow()}); renderSend(); } catch (e) {}
     };
   }
   const bc = $('#btn-send-cancel');
@@ -556,29 +567,102 @@ function renderSend() {
 }
 
 /* ---------------------------------------------------------------- library */
+function _modTarget(raw) {
+  return String(raw || '').replace(/^item\[\d+:\d+\]\s*/, '').replace(/^progression:/, '');
+}
+function _modGroup(ch) {
+  const kind = String(ch.kind || '');
+  const target = String(ch.target || '');
+  if (kind === 'progression') return 'Progression';
+  if (kind === 'skill' || kind === 'skill-set') return 'Skills';
+  if (kind === 'item-id' || /(^|\s)(wpn_|Melee_|Weapon|EasterEgg_)/i.test(target)) return 'Weapons';
+  return 'Inventory';
+}
+function _modsTree(changes) {
+  const list = Array.isArray(changes) ? changes : [];
+  if (!list.length) return `<p class="muted">${esc(t('library.noMods'))}</p>`;
+  const groups = {};
+  for (const ch of list) {
+    const g = _modGroup(ch);
+    const target = _modTarget(ch.target);
+    if (!groups[g]) groups[g] = {count: 0, targets: {}};
+    groups[g].count++;
+    if (!groups[g].targets[target]) groups[g].targets[target] = [];
+    groups[g].targets[target].push(ch);
+  }
+  const order = ['Progression', 'Weapons', 'Inventory', 'Skills'];
+  const keys = Object.keys(groups).sort((a, b) => (order.indexOf(a) < 0 ? 9 : order.indexOf(a)) - (order.indexOf(b) < 0 ? 9 : order.indexOf(b)));
+  return `<div class="mod-tree">` + keys.map(g => {
+    const grp = groups[g];
+    const targets = Object.entries(grp.targets).map(([target, chs]) => {
+      const leaf = chs.map(ch => `<li>${esc(ch.field || '')}: ${esc(ch.old)} → <b>${esc(ch.new)}</b></li>`).join('');
+      return `<details class="tree-leaf"><summary>${esc(target)} <span class="muted">(${chs.length})</span></summary><ul>${leaf}</ul></details>`;
+    }).join('');
+    return `<details class="tree-group" open><summary><b>${esc(g)}</b> <span class="muted">(${grp.count})</span></summary>${targets}</details>`;
+  }).join('') + `</div>`;
+}
+function _versionTimeline(e) {
+  const rows = [];
+  if (e.createdAt) rows.push([t('library.tDownloaded'), e.createdAt]);
+  const n = Array.isArray(e.changes) ? e.changes.length : 0;
+  if (n > 0) rows.push([t('library.tEdited'), `${n} change(s)${e.updatedAt ? ' · ' + e.updatedAt : ''}`]);
+  if (e.preparedAt) rows.push([t('library.tPrepared'), e.preparedAt]);
+  if (e.sentAt) rows.push([t('library.tSent'), e.sentAt]);
+  if (e.restoredAt) rows.push([t('library.tRestored'), e.restoredAt]);
+  return `<ul class="timeline">` + rows.map(([k, v]) => `<li><b>${esc(k)}</b> <span class="muted">${esc(v)}</span></li>`).join('') + `</ul>`;
+}
 function renderLibrary() {
   const box = $('#library-list');
   const list = state.library || [];
   if (!list.length) { box.innerHTML = `<p class="muted">${esc(t('library.empty'))}</p>`; return; }
-  box.innerHTML = list.map(e => {
-    const st = t('library.statuses.' + (e.sentAt ? 'sent' : (e.edited ? 'edited' : (e.status === 'unsupported_layout' ? 'unsupported_layout' : 'downloaded'))));
-    const src = e.source === 'pc' ? t('library.pc') : t('library.ps5');
-    const title = e.title ? `${e.title}${e.titleRegion ? ' (' + e.titleRegion + ')' : ''}` : (e.progressFile || '');
-    return `<div class="card">
-      <h3>${esc(e.source === 'pc' ? e.progressFile : (e.title || 'Save'))}</h3>
-      <div class="kv">${esc(t('library.source'))}: ${esc(src)}</div>
-      ${e.source === 'ps5' ? `<div class="kv">${esc(t('library.owner'))}: ${esc(e.ownerName || e.owner || '')} · ${esc(e.owner || '')}</div>` : ''}
-      <div class="kv">${esc(t('library.titleId'))}: ${esc(e.source === 'ps5' ? title : (e.version || ''))}</div>
-      <div class="kv">${esc(t('library.created'))}: ${esc(e.createdAt || '')}</div>
-      <div class="kv">${esc(t('library.status'))}: <span class="badge ${e.sentAt ? 'ok' : (e.edited ? 'warn' : '')}">${esc(st)}</span>
-        ${e.restoredAt ? `<span class="badge ok">${esc(t('library.restoreDone'))}</span>` : ''}</div>
-      <div class="kv">${esc(t('library.files'))}: ${e.originalFiles ? e.originalFiles.length : (e.files ? e.files.length : 0)}
-        ${e.version ? ' · ' + esc(e.version) : ''}${e.parser ? ' · ' + esc(e.parser) : ''}</div>
-      <div class="actions">
-        <button class="small" data-act="open" data-id="${esc(e.id)}">${esc(t('common.openFolder'))}</button>
-        <button class="small primary" data-act="load" data-id="${esc(e.id)}">${esc(t('common.edit'))}</button>
-        ${e.source === 'ps5' && e.imageFile && e.progressFile ? `<button class="small" data-act="restore" data-id="${esc(e.id)}">${esc(t('common.putBack'))}</button>` : ''}
-      </div>
+  const groupMap = {};
+  const groups = [];
+  for (const e of list) {
+    const k = e.groupKey || ('one|' + e.id);
+    if (!groupMap[k]) {
+      groupMap[k] = {key: k, label: e.groupLabel || (e.source === 'pc' ? e.progressFile : (e.title || 'Save')), entries: []};
+      groups.push(groupMap[k]);
+    }
+    groupMap[k].entries.push(e);
+  }
+  box.innerHTML = groups.map(g => {
+    const entries = g.entries.slice().sort((a, b) =>
+      ((b.downloadNumber || 0) - (a.downloadNumber || 0)) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    const total = entries.length;
+    const nodes = entries.map(e => {
+      const latest = e.isLatest !== false;
+      const st = t('library.statuses.' + (e.sentAt ? 'sent' : (e.edited ? 'edited' : (e.status === 'unsupported_layout' ? 'unsupported_layout' : 'downloaded'))));
+      const title = e.title ? `${e.title}${e.titleRegion ? ' (' + e.titleRegion + ')' : ''}` : (e.progressFile || '');
+      const changes = Array.isArray(e.changes) ? e.changes : [];
+      const n = changes.length;
+      const num = e.downloadNumber || 1;
+      const staleWarn = !latest && e.newerNumber
+        ? `<div class="callout danger"><b>${esc(t('library.olderBadge'))}</b> ${esc(t('library.olderWarn').replace('{n}', String(e.newerNumber)).replace('{m}', String(num)))}</div>`
+        : '';
+      return `<div class="tree-node ${latest ? 'latest' : 'older'}" data-id="${esc(e.id)}">
+        <div class="tree-head">
+          <span class="badge ${latest ? 'ok' : 'warn'}">${esc(latest ? t('library.latestBadge') : t('library.olderBadge'))}</span>
+          <b>Download ${num}${total > 1 ? ' of ' + total : ''}</b>
+          <span class="muted">${esc(e.createdAt || '')}</span>
+          <span class="badge ${e.sentAt ? 'ok' : (e.edited ? 'warn' : '')}">${esc(st)}</span>
+          ${e.restoredAt ? `<span class="badge ok">${esc(t('library.restoreDone'))}</span>` : ''}
+        </div>
+        <div class="kv muted">${esc(title)}${e.version ? ' · ' + esc(e.version) : ''}${e.parser ? ' · ' + esc(e.parser) : ''}${e.ownerName || e.owner ? ' · ' + esc(e.ownerName || e.owner) : ''} · ${e.files ? e.files.length : (e.originalFiles ? e.originalFiles.length : 0)} file(s)</div>
+        ${staleWarn}
+        <div class="tree-children">
+          <div class="tree-section"><b>${esc(t('library.versionHistory'))}</b>${_versionTimeline(e)}</div>
+          <details class="mod-tree-wrap" ${n ? '' : ''}><summary><b>${esc(t('library.modifications'))} (${n})</b></summary>${_modsTree(changes)}</details>
+        </div>
+        <div class="actions">
+          <button class="small" data-act="open" data-id="${esc(e.id)}">${esc(t('common.openFolder'))}</button>
+          <button class="small primary" data-act="load" data-id="${esc(e.id)}">${esc(latest ? t('library.editLatest') : t('library.openOlder'))}</button>
+          ${e.source === 'ps5' && e.imageFile && e.progressFile ? `<button class="small" data-act="restore" data-id="${esc(e.id)}">${esc(t('common.putBack'))}</button>` : ''}
+        </div>
+      </div>`;
+    }).join('');
+    return `<div class="version-group panel">
+      <h3>${esc(g.label)} <span class="badge">${total} download${total === 1 ? '' : 's'}</span></h3>
+      <div class="tree">${nodes}</div>
     </div>`;
   }).join('');
   $$('#library-list button[data-act]').forEach(b => b.onclick = async () => {

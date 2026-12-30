@@ -103,3 +103,26 @@ input.id-input { width: 12rem; }
 .credits { color: var(--muted); }
 .toast { position: fixed; bottom: 1rem; right: 1rem; background: var(--surface2); border: 1px solid var(--accent); padding: .6rem .9rem; border-radius: 4px; max-width: 420px; z-index: 100; }
 select { background: #0c0f0d; color: var(--fg); border: 1px solid var(--border); border-radius: 3px; padding: .3rem; font: inherit; }
+
+
+/* version history tree */
+.version-group { margin: .8rem 0; }
+.tree { margin-top: .5rem; border-left: 2px solid var(--border); padding-left: .8rem; }
+.tree-node { position: relative; margin: .7rem 0 .9rem 0; padding: .6rem .75rem; border: 1px solid var(--border); border-radius: 5px; background: #10140f; }
+.tree-node::before { content: ''; position: absolute; left: -.8rem; top: 1rem; width: .65rem; border-top: 2px solid var(--border); }
+.tree-node.latest { border-color: var(--success); }
+.tree-node.older { border-color: var(--warning); }
+.tree-head { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin-bottom: .25rem; }
+.tree-children { margin: .45rem 0 0 .4rem; padding-left: .8rem; border-left: 1px dashed var(--border); }
+.tree-section { margin: .4rem 0; font-size: .84rem; }
+.timeline { margin: .3rem 0 .2rem 0; padding-left: 1.1rem; font-size: .82rem; }
+.timeline li { margin: .15rem 0; }
+details.mod-tree-wrap { margin: .4rem 0; }
+details.mod-tree-wrap > summary { cursor: pointer; font-size: .86rem; padding: .2rem 0; }
+.mod-tree { margin: .35rem 0 0 .4rem; padding-left: .7rem; border-left: 1px dashed var(--border); font-size: .82rem; }
+details.tree-group { margin: .25rem 0; }
+details.tree-group > summary { cursor: pointer; }
+details.tree-leaf { margin: .2rem 0 .2rem .7rem; padding-left: .6rem; border-left: 1px dashed var(--border); }
+details.tree-leaf > summary { cursor: pointer; color: var(--muted); }
+.tree-leaf ul { margin: .2rem 0 .3rem 0; padding-left: 1.1rem; }
+.tree-leaf li { margin: .12rem 0; }
