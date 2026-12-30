@@ -57,7 +57,7 @@ window.I18N = {
       title: 'Send your edited save back to the PS5',
       step1: 'First, DELETE the Dying Light 2 save on your PS5: Settings → Saved Data and Game/App Settings → Saved Data (PS5) → Delete. The transfer never overwrites an existing save, so the old one must be gone before you send.',
       step2: 'On the PS5 open Data Transfer, pick "Pilgrim Garage", then Start Transfer. Do not press the console\'s power button during the transfer.',
-      prepare: 'Prepare encrypted save', prepared: 'Encrypted replacement is ready.', checkbox: 'I deleted the Dying Light 2 save on my PS5',
+      prepare: 'Prepare encrypted save (uses 1 GarlicSaves encrypt job)', prepared: 'Encrypted replacement is ready.', checkbox: 'I deleted the Dying Light 2 save on my PS5',
       send: 'Send save to PS5', restoreTitle: 'Restore the untouched original save', restoreHelp: 'This re-sends the original encrypted save from the library for the same account. Delete the Dying Light 2 save on the PS5 first.',
       firmwareBad: 'Send back is refused on PS5 system software 14.40 (reported broken). Download and edit still work.',
       noAccount: 'No PSN account ID was found in this download; encrypting is not possible.',

@@ -1277,6 +1277,13 @@ def require_open() -> tuple[dict[str, Any], dl2save.SaveFile]:
 
 def apply_open() -> Path:
     entry, save = require_open()
+    if not save.modified():
+        with LOCK:
+            STATE['message'] = 'No changes to save yet — change a value on Edit first.'
+        add_log('Save edits skipped: no changes')
+        raise AppError('no_edits',
+                       'No changes to save yet — change a value, click that row\'s Apply (or just click Save edits: '
+                       'pending fields are applied automatically), then save again.')
     problems = save.verify()
     if problems:
         raise AppError('verify_failed', '; '.join(problems)[:400])
@@ -1394,7 +1401,15 @@ def send_prepare_job(sid: str) -> None:
             if OPEN.get('save') is not None and OPEN['session'].get('id') == sid and OPEN['save'].modified():
                 edited = apply_open()
             else:
-                raise AppError('no_edits', 'Save your edits first')
+                raise AppError('no_edits', 'No edits saved yet: change a value on Edit, click Apply (or Save edits), then Prepare again.')
+        dec_check = sess / 'decrypted' / rel
+        if not dec_check.is_file():
+            raise AppError('not_found', 'The decrypted progress file is missing from this download')
+        if edited.read_bytes() == dec_check.read_bytes():
+            raise AppError('no_edits',
+                           'No changes have been applied to the save yet, so nothing was encrypted (no GarlicSaves job was sent). '
+                           'Go to 5 · Edit, change a value, click that row\'s Apply or Save edits, confirm the Change log shows a change, '
+                           'then click Prepare encrypted save again.')
         if not _disk_ok():
             raise AppError('disk_full', 'Not enough free disk space (need at least 256 MB free)')
         c = client()

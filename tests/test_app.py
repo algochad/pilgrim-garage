@@ -288,3 +288,42 @@ def test_tool_command_and_port_preflight(monkeypatch):
     assert ei.value.code == 'ports_privileged'
     assert 'ip_unprivileged_port_start' in (ei.value.detail or '')
     assert ei.value.status == 400
+
+
+def test_prepare_refuses_unchanged_save_without_garlicsaves_job(app):
+    base, data = app
+    sid = '20260101-000000'
+    sess = data / 'library' / sid
+    (sess / 'decrypted' / 'slot').mkdir(parents=True)
+    (sess / 'edited' / 'slot').mkdir(parents=True)
+    (sess / 'decrypted' / 'slot' / 'save.sav').write_bytes(b'same-bytes')
+    (sess / 'edited' / 'slot' / 'save.sav').write_bytes(b'same-bytes')
+    entry = {
+        'id': sid, 'source': 'ps5', 'title': 'PPSA02261', 'owner': '1584fb52', 'ownerName': 'tester',
+        'entryId': 50, 'accountId': '11a037253c4dba1f', 'progressFile': 'slot/save.sav',
+        'imageFile': 'sdimg_DATA', 'console': {'host': '192.168.1.85', 'hostId': 'c0151b18f270', 'firmware': '14420001'},
+        'files': [], 'originalFiles': [],
+    }
+    dl2app.library_update(entry)
+    dl2app._write_json(sess / 'session.json', entry)
+    dl2app.OPEN['session'] = None
+    dl2app.OPEN['save'] = None
+    dl2app.send_prepare_job(sid)          # synchronous; guard must fire before any GarlicSaves call
+    st = json.loads(get(base, '/api/state')[2])
+    assert st['send']['stage'] == 'error' and not st['send']['encrypted'] and not st['send']['canStart']
+    assert st['error']['code'] == 'no_edits'
+    assert 'no GarlicSaves job was sent' in st['send']['error']
+
+
+def test_apply_with_no_changes_is_refused_without_writing(app):
+    base, data = app
+    stub = type('S', (), {'modified': lambda self: False, 'verify': lambda self: []})()
+    dl2app.OPEN['session'] = {'id': 'x', 'source': 'pc'}
+    dl2app.OPEN['save'] = stub
+    try:
+        with pytest.raises(dl2app.AppError) as ei:
+            dl2app.apply_open()
+        assert ei.value.code == 'no_edits'
+    finally:
+        dl2app.OPEN['session'] = None
+        dl2app.OPEN['save'] = None
