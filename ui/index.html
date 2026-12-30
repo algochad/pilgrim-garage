@@ -3,127 +3,187 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Pilgrim Garage — Dying Light save editor</title>
+  <title>Pilgrim Garage — Dying Light save workshop</title>
   <link rel="stylesheet" href="/ui/styles.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <div class="mark" aria-hidden="true">PG</div>
-      <div>
-        <h1>PILGRIM <span>GARAGE</span></h1>
-        <p id="tagline" class="tagline"></p>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="mark" aria-hidden="true">PG</div>
+        <div class="brand-text">
+          <h1>PILGRIM <span>GARAGE</span></h1>
+          <p id="tagline" class="tagline"></p>
+        </div>
       </div>
+      <nav id="nav" class="nav" role="tablist" aria-label="Main navigation"></nav>
+      <div class="sidebar-foot">
+        <div class="foot-label">Connection</div>
+        <div class="status-pills">
+          <span id="pill-signin" class="pill"></span>
+          <span id="pill-console" class="pill"></span>
+        </div>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="page-heading">
+          <span id="page-kicker" class="page-kicker">WORKSHOP</span>
+          <h1 id="page-title">Home</h1>
+        </div>
+        <div class="topbar-actions">
+          <button id="btn-top-connect" class="small">Connect</button>
+          <button id="btn-top-library" class="small">Saved Saves</button>
+        </div>
+      </header>
+
+      <div id="firmware-warning" class="banner warn hidden"></div>
+      <div id="global-error" class="banner error hidden"></div>
+
+      <main id="main">
+        <section id="screen-home" class="screen">
+          <div id="home-body"></div>
+        </section>
+
+        <section id="screen-connect" class="screen hidden">
+          <div class="section-head">
+            <div>
+              <h2 data-i18n="connect.title"></h2>
+              <p data-i18n="connect.help" class="muted"></p>
+            </div>
+            <button id="btn-discover" class="primary" data-i18n="common.search"></button>
+          </div>
+          <div class="row"><span id="connect-status" class="muted"></span></div>
+          <div id="consoles" class="cards"></div>
+          <div class="split-grid">
+            <div class="panel">
+              <div class="panel-head"><h3 data-i18n="connect.pcTitle"></h3><span class="badge">OFFLINE</span></div>
+              <p data-i18n="connect.pcHelp" class="muted"></p>
+              <div id="dropzone" class="dropzone">Drop .sav here <br><small>or</small><br>
+                <button id="btn-pick-pc" data-i18n="connect.pickPc"></button>
+                <input id="file-pc" type="file" accept=".sav,application/octet-stream" class="hidden">
+              </div>
+            </div>
+            <div class="panel" id="ps4-panel">
+              <div class="panel-head"><h3>PS4 save from USB</h3><span class="badge">USB PAIR</span></div>
+              <p class="muted">On the PS4: Settings → Application Saved Data Management → Saved Data in System Storage → Copy to USB Storage Device. Open <code>PS4/SAVEDATA/&lt;account&gt;/&lt;CUSA title&gt;/</code> and choose the save file and its matching <code>.bin</code> companion. Decrypt/encrypt use GarlicSaves (PS4 mode).</p>
+              <div class="row">
+                <label>Save file <input id="file-ps4-image" type="file"></label>
+                <label>.bin companion <input id="file-ps4-bin" type="file"></label>
+              </div>
+              <div class="row">
+                <label>PS4 account ID (16 hex, optional if in param.sfo) <input id="ps4-account" type="text" maxlength="16" placeholder="1a2b3c4d5e6f7a8b"></label>
+              </div>
+              <div class="row">
+                <button id="btn-ps4-start" class="primary">Decrypt &amp; open PS4 save (1 GarlicSaves job)</button>
+              </div>
+              <div id="ps4-status" class="muted"></div>
+            </div>
+          </div>
+        </section>
+
+        <section id="screen-signin" class="screen hidden">
+          <div class="section-head">
+            <div>
+              <h2 data-i18n="signin.title"></h2>
+              <p data-i18n="signin.help" class="muted"></p>
+            </div>
+          </div>
+          <div id="signin-box" class="panel"></div>
+        </section>
+
+        <section id="screen-pair" class="screen hidden">
+          <div class="section-head">
+            <div>
+              <h2 data-i18n="pair.title"></h2>
+              <p data-i18n="pair.help" class="muted"></p>
+            </div>
+            <button id="btn-pair-start" class="primary" data-i18n="pair.start"></button>
+          </div>
+          <div id="pair-console" class="panel"></div>
+          <div class="row">
+            <button id="btn-pair-forget" data-i18n="pair.forget"></button>
+          </div>
+          <p class="muted" data-i18n="pair.firewall"></p>
+          <div id="pair-status" class="panel"></div>
+        </section>
+
+        <section id="screen-download" class="screen hidden">
+          <div class="section-head">
+            <div>
+              <h2 data-i18n="download.title"></h2>
+            </div>
+            <div class="row tight">
+              <button id="btn-download-start" class="primary" data-i18n="download.start"></button>
+              <button id="btn-download-cancel" class="hidden" data-i18n="common.cancel"></button>
+            </div>
+          </div>
+          <ol id="download-steps" class="steps"></ol>
+          <div id="download-status" class="panel"></div>
+          <div id="download-accounts" class="panel hidden"></div>
+          <div id="download-result" class="panel hidden"></div>
+        </section>
+
+        <section id="screen-edit" class="screen hidden">
+          <div class="section-head">
+            <div>
+              <h2 data-i18n="edit.title"></h2>
+              <p id="edit-hint" class="muted" data-i18n="edit.hint"></p>
+            </div>
+            <div class="row tight" id="edit-actions">
+              <button id="btn-save-apply" class="primary" data-i18n="common.save"></button>
+              <button id="btn-undo" data-i18n="common.undo"></button>
+              <button id="btn-export" class="hidden" data-i18n="common.export"></button>
+              <button id="btn-reset" data-i18n="common.reset"></button>
+            </div>
+          </div>
+          <div id="edit-empty" class="panel"></div>
+          <div id="edit-wrap" class="hidden">
+            <div id="edit-meta" class="panel meta"></div>
+            <div id="edit-tabs" class="tabs"></div>
+            <div id="edit-body"></div>
+          </div>
+        </section>
+
+        <section id="screen-send" class="screen hidden">
+          <div class="section-head">
+            <div>
+              <h2 data-i18n="send.title"></h2>
+            </div>
+          </div>
+          <div id="send-body"></div>
+        </section>
+
+        <section id="screen-library" class="screen hidden">
+          <div class="section-head">
+            <div>
+              <h2 data-i18n="library.title"></h2>
+            </div>
+          </div>
+          <div id="library-list"></div>
+        </section>
+
+        <section id="screen-safety" class="screen hidden">
+          <div class="section-head">
+            <div>
+              <h2 data-i18n="safety.title"></h2>
+              <p data-i18n="safety.subtitle" class="muted"></p>
+            </div>
+          </div>
+          <div id="safety-body"></div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <div id="risk" class="risk"></div>
+        <div class="footer-row">
+          <span id="credits" class="credits"></span>
+          <span id="modified" class="muted"></span>
+        </div>
+      </footer>
     </div>
-    <div class="status-pills">
-      <span id="pill-signin" class="pill"></span>
-      <span id="pill-console" class="pill"></span>
-    </div>
-  </header>
-
-  <nav id="nav" class="nav" role="tablist"></nav>
-  <div id="firmware-warning" class="banner warn hidden"></div>
-  <div id="global-error" class="banner error hidden"></div>
-
-  <main id="main">
-    <section id="screen-connect" class="screen">
-      <h2 data-i18n="connect.title"></h2>
-      <p data-i18n="connect.help" class="muted"></p>
-      <button id="btn-discover" class="primary" data-i18n="common.search"></button>
-      <span id="connect-status" class="muted" style="margin-left:.6rem"></span>
-      <div id="consoles" class="cards"></div>
-      <div class="panel">
-        <h3 data-i18n="connect.pcTitle"></h3>
-        <p data-i18n="connect.pcHelp" class="muted"></p>
-        <div id="dropzone" class="dropzone">Drop .sav here <br><small>or</small><br>
-          <button id="btn-pick-pc" data-i18n="connect.pickPc"></button>
-          <input id="file-pc" type="file" accept=".sav" class="hidden">
-        </div>
-      </div>
-      <div class="panel">
-        <h3>PS4 save from USB (Dying Light 2, The Beast, Dying Light 1)</h3>
-        <p class="muted">On the PS4: Settings → Application Saved Data Management → Saved Data in System Storage → Copy to USB Storage Device. On the USB drive, open PS4/SAVEDATA/&lt;account&gt;/&lt;CUSA title&gt;/ and choose the save file and its matching .bin companion. Decrypt/encrypt use GarlicSaves (PS4 mode).</p>
-        <div class="row">
-          <label>Save file <input id="file-ps4-image" type="file"></label>
-          <label>.bin companion <input id="file-ps4-bin" type="file"></label>
-        </div>
-        <div class="row">
-          <label>PS4 account ID (16 hex, optional if in param.sfo) <input id="ps4-account" type="text" maxlength="16" placeholder="e.g. 1a2b3c4d5e6f7a8b"></label>
-          <button id="btn-ps4-start" class="primary">Decrypt &amp; open PS4 save (1 GarlicSaves job)</button>
-        </div>
-        <div id="ps4-status" class="muted"></div>
-      </div>
-    </section>
-
-    <section id="screen-signin" class="screen hidden">
-      <h2 data-i18n="signin.title"></h2>
-      <p data-i18n="signin.help" class="muted"></p>
-      <div id="signin-box" class="panel"></div>
-    </section>
-
-    <section id="screen-pair" class="screen hidden">
-      <h2 data-i18n="pair.title"></h2>
-      <p data-i18n="pair.help" class="muted"></p>
-      <div id="pair-console" class="panel"></div>
-      <div class="row">
-        <button id="btn-pair-start" class="primary" data-i18n="pair.start"></button>
-        <button id="btn-pair-forget" data-i18n="pair.forget"></button>
-      </div>
-      <p class="muted" data-i18n="pair.firewall"></p>
-      <div id="pair-status" class="panel"></div>
-    </section>
-
-    <section id="screen-download" class="screen hidden">
-      <h2 data-i18n="download.title"></h2>
-      <ol id="download-steps" class="steps"></ol>
-      <div class="row">
-        <button id="btn-download-start" class="primary" data-i18n="download.start"></button>
-        <button id="btn-download-cancel" class="hidden" data-i18n="common.cancel"></button>
-      </div>
-      <div id="download-status" class="panel"></div>
-      <div id="download-accounts" class="panel hidden"></div>
-      <div id="download-result" class="panel hidden"></div>
-    </section>
-
-    <section id="screen-edit" class="screen hidden">
-      <h2 data-i18n="edit.title"></h2>
-      <div id="edit-empty" class="panel"></div>
-      <div id="edit-wrap" class="hidden">
-        <div id="edit-meta" class="panel meta"></div>
-        <p id="edit-hint" class="muted" data-i18n="edit.hint"></p>
-        <div class="row">
-          <button id="btn-save-apply" class="primary" data-i18n="common.save"></button>
-          <button id="btn-undo" data-i18n="common.undo"></button>
-          <button id="btn-export" class="hidden" data-i18n="common.export"></button>
-          <button id="btn-reset" data-i18n="common.reset"></button>
-        </div>
-        <div id="edit-tabs" class="tabs"></div>
-        <div id="edit-body"></div>
-      </div>
-    </section>
-
-    <section id="screen-send" class="screen hidden">
-      <h2 data-i18n="send.title"></h2>
-      <div id="send-body"></div>
-    </section>
-
-    <section id="screen-library" class="screen hidden">
-      <h2 data-i18n="library.title"></h2>
-      <div id="library-list" class="cards"></div>
-    </section>
-
-    <section id="screen-safety" class="screen hidden">
-      <h2 data-i18n="safety.title"></h2>
-      <p data-i18n="safety.subtitle" class="muted"></p>
-      <div id="safety-body"></div>
-    </section>
-  </main>
-
-  <footer class="footer">
-    <div id="risk" class="risk"></div>
-    <div id="credits" class="credits"></div>
-    <div id="modified" class="muted"></div>
-  </footer>
+  </div>
   <div id="toast" class="toast hidden"></div>
   <script src="/ui/i18n.js"></script>
   <script src="/ui/app.js"></script>

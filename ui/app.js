@@ -10,7 +10,8 @@ let saveState = null;
 let fieldFilter = '';
 let fieldGroup = 'all';
 let fieldLimit = 400;
-let screen = 'connect';
+let screen = 'home';
+let homeSig = '';
 let editTab = 'skills';
 let itemFilter = '';
 let rowFilter = 'all';
@@ -95,28 +96,188 @@ function showGlobalError(code, msg) {
 
 /* ---------------------------------------------------------------- navigation */
 const SCREENS = [
-  ['connect', 'connect'], ['signin', 'signin'], ['pair', 'pair'], ['download', 'download'],
-  ['edit', 'edit'], ['send', 'send'], ['library', 'library'], ['safety', 'safety']
+  ['home', 'home'], ['connect', 'connect'], ['signin', 'signin'], ['pair', 'pair'],
+  ['download', 'download'], ['edit', 'edit'], ['send', 'send'], ['library', 'library'], ['safety', 'safety']
 ];
+const NAV_GROUPS = [
+  {label: 'Workspace', items: [['home', '⌂'], ['connect', '◎'], ['signin', '⚿'], ['pair', '⇄']]},
+  {label: 'Save flow', items: [['download', '⇣'], ['edit', '✎'], ['send', '⇡']]},
+  {label: 'Library', items: [['library', '▤']]},
+  {label: 'Info', items: [['safety', 'ⓘ']]}
+];
+const PAGE_META = {
+  home: ['WORKSHOP', 'Home'],
+  connect: ['SETUP', 'Connect to your console'],
+  signin: ['SETUP', 'Sign in to GarlicSaves'],
+  pair: ['SETUP', 'Pair with your PS5'],
+  download: ['SAVE FLOW', 'Download your save'],
+  edit: ['SAVE FLOW', 'Edit your save'],
+  send: ['SAVE FLOW', 'Send your save back'],
+  library: ['LIBRARY', 'Saved Saves'],
+  safety: ['INFO', 'Safety / About']
+};
+function updateTopbar() {
+  const m = PAGE_META[screen] || PAGE_META.home;
+  const k = $('#page-kicker'), ti = $('#page-title');
+  if (k) k.textContent = m[0];
+  if (ti) ti.textContent = m[1];
+}
 function renderNav() {
   const nav = $('#nav');
-  nav.innerHTML = SCREENS.map(([id, label]) =>
-    `<button role="tab" data-screen="${id}" class="${screen === id ? 'active' : ''}">${esc(t('nav.' + label))}</button>`).join('');
+  if (!nav) return;
+  const done = new Set();
+  if (state) {
+    if (state.signedIn) done.add('signin');
+    if (state.paired) done.add('pair');
+    if (state.open || state.stage === 'downloaded') done.add('download');
+    if (state.open) done.add('edit');
+    if (state.open && state.open.changes > 0) done.add('send');
+  }
+  nav.innerHTML = NAV_GROUPS.map(g =>
+    `<div class="nav-group-label">${esc(g.label)}</div>` +
+    g.items.map(([id, ico]) =>
+      `<button role="tab" data-screen="${id}" class="${screen === id ? 'active' : ''} ${done.has(id) ? 'done' : ''}">
+        <span class="nav-ico">${ico}</span><span>${esc(t('nav.' + id))}</span>
+      </button>`).join('')).join('');
   $$('#nav button').forEach(b => b.onclick = () => go(b.dataset.screen));
 }
 function go(name) {
-  screen = name;
+  screen = SCREENS.some(([id]) => id === name) ? name : 'home';
   $$('.screen').forEach(s => s.classList.add('hidden'));
-  const el = $('#screen-' + name);
+  const el = $('#screen-' + screen);
   if (el) el.classList.remove('hidden');
+  updateTopbar();
   renderNav();
   renderCurrent();
-  if (name === 'edit') loadSaveState();
+  if (screen === 'edit') loadSaveState();
+  const main = $('#main');
+  if (main) main.scrollTop = 0;
   window.scrollTo({top: 0});
+}
+
+/* ---------------------------------------------------------------- home */
+function _openOrEditTarget() {
+  if (state && state.open) return {label: 'Continue editing', screen: 'edit'};
+  if (state && state.signedIn && state.paired) return {label: 'Download from PS5', screen: 'download'};
+  if (state && state.signedIn && !state.paired) return {label: 'Connect & pair PS5', screen: 'connect'};
+  return {label: 'Sign in to GarlicSaves', screen: 'signin'};
+}
+function renderHome() {
+  const box = $('#home-body');
+  if (!box || !state) return;
+  const lib = (state.library || []).slice().sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  const open = state.open;
+  const con = state.console;
+  const d = state.download || {};
+  const send = state.send || {};
+  const sig = JSON.stringify([
+    state.signedIn, state.username, state.paired, con && [con.name, con.host, con.firmwareDisplay],
+    open && [open.sessionId, open.gameName, open.changes, open.source], d.running, d.stage, d.needPower, d.message,
+    send.stage, state.stage, lib.slice(0, 4).map(e => [e.id, e.createdAt, e.sentAt, e.edited, e.downloadNumber, e.changes && e.changes.length])
+  ]);
+  if (sig === homeSig) return;
+  homeSig = sig;
+
+  const primary = _openOrEditTarget();
+  let heroTitle = 'Your Dying Light save workshop';
+  let heroText = 'Download a save from your PS5, open a PC save, make precise edits, and send it back to your console. Untouched originals are always kept on this computer.';
+  if (open) {
+    heroTitle = `Editing ${open.gameName || 'your save'}`;
+    heroText = `${open.changes || 0} change(s) saved · CRC ${open.crcOk ? 'OK' : 'mismatch'} · ${open.source === 'pc' ? 'PC file' : (open.source === 'ps4' ? 'PS4 USB save' : 'PS5 download')}. Continue editing or prepare the send-back.`;
+  } else if (state.signedIn && state.paired) {
+    heroTitle = `Ready for ${con ? (con.name || 'your PS5') : 'your PS5'}`;
+    heroText = 'Your console is paired and GarlicSaves is signed in. Save your game, return to the PS5 home screen, then start a download.';
+  } else if (state.signedIn) {
+    heroTitle = 'Connect your PlayStation';
+    heroText = 'Signed in to GarlicSaves. Search for your PS5 on the local network, or open a PC / PS4 USB save directly.';
+  }
+  const recent = lib.slice(0, 4);
+  const journey = [
+    ['signin', 'Sign in to GarlicSaves', !!state.signedIn, state.signedIn ? (state.username || 'signed in') : 'required for console decrypt/encrypt'],
+    ['pair', 'Pair your console', !!state.paired, state.paired ? ((con && con.name) || 'paired') : 'one time per PS5'],
+    ['download', 'Download or open a save', !!open, open ? (open.source || 'open') : 'PS5 Data Transfer, PS4 USB or PC .sav'],
+    ['edit', 'Make your edits', !!(open && (open.changes || 0) > 0), open ? `${open.changes || 0} change(s)` : 'skills, progression, inventory'],
+    ['send', 'Send back to console', !!(send.stage === 'sent' || (open && lib.some(e => e.id === open.sessionId && e.sentAt))), send.stage || 'prepare + PS5 transfer']
+  ];
+  const curIdx = journey.findIndex(j => !j[2]);
+  const journeyHtml = journey.map(([scr, label, done, note], i) =>
+    `<div class="journey-step ${done ? 'done' : (i === curIdx ? 'current' : '')}" data-go="${scr}">
+      <span class="j-dot">${done ? '✓' : i + 1}</span>
+      <span class="j-label">${esc(label)}</span>
+      <span class="j-state">${esc(note)}</span>
+    </div>`).join('');
+  const recentHtml = recent.length ? `<div class="recent-list">${recent.map(e => {
+    const title = `${e.gameName ? e.gameName + ' · ' : ''}${e.title || e.progressFile || 'Save'}${e.titleRegion ? ' (' + e.titleRegion + ')' : ''}`;
+    const sub = `Download ${e.downloadNumber || 1}${e.isLatest === false ? ' (older)' : ''} · ${e.changes ? e.changes.length : 0} change(s)${e.sentAt ? ' · sent' : ''} · ${e.createdAt || ''}`;
+    const badge = e.isLatest === false ? '<span class="badge warn">OLDER</span>' : (e.sentAt ? '<span class="badge ok">SENT</span>' : '<span class="badge">LATEST</span>');
+    return `<div class="recent-item" data-load="${esc(e.id)}">
+      <div class="r-main"><div class="r-title">${esc(title)}</div><div class="r-sub">${esc(sub)}</div></div>${badge}
+    </div>`;
+  }).join('')}</div>` : `<div class="empty-state">No saves yet. Download a PS5 save or open a PC .sav to begin.</div>`;
+
+  box.innerHTML = `
+    <div class="home-hero">
+      <div class="hero-kicker">${esc(state.signedIn ? ('GARLICSAVES · ' + (state.username || 'SIGNED IN')) : 'RETAIL PS5 · PS4 · PC')}</div>
+      <h2>${esc(heroTitle)}</h2>
+      <p>${esc(heroText)}</p>
+      <div class="hero-actions">
+        <button class="primary" id="home-primary" data-go="${primary.screen}">${esc(primary.label)}</button>
+        <button id="home-open-pc">Open PC .sav</button>
+        <button data-go="library">Saved Saves</button>
+        ${open ? `<button data-go="send">Send back</button>` : ''}
+      </div>
+      <div class="hero-meta">
+        <span class="badge ${state.signedIn ? 'ok' : ''}">GarlicSaves: ${esc(state.signedIn ? (state.username || 'signed in') : 'not signed in')}</span>
+        <span class="badge ${state.paired ? 'ok' : (con ? 'warn' : '')}">${esc(con ? ((con.name || 'PS5') + ' · ' + (con.firmwareDisplay || '?')) : 'No console selected')}${state.paired ? ' · paired' : ''}</span>
+        ${d.running ? `<span class="badge warn">Download: ${esc(d.stage || 'running')}</span>` : ''}
+        ${open ? `<span class="badge ${open.crcOk ? 'ok' : 'bad'}">CRC ${open.crcOk ? 'OK' : 'MISMATCH'}</span>` : ''}
+      </div>
+    </div>
+    <div class="home-grid">
+      <div>
+        <div class="panel">
+          <div class="panel-head"><h3>Quick actions</h3></div>
+          <div class="quick-grid">
+            <button class="quick-card" data-go="connect"><span class="q-ico">◎</span><b>Connect console</b><span>Search local network for PS5</span></button>
+            <button class="quick-card" data-go="download"><span class="q-ico">⇣</span><b>Download save</b><span>PS5 Data Transfer</span></button>
+            <button class="quick-card" id="home-quick-pc"><span class="q-ico">▤</span><b>Open PC .sav</b><span>Offline editor for all 3 games</span></button>
+            <button class="quick-card" data-go="connect" data-scroll="ps4-panel"><span class="q-ico">⇄</span><b>PS4 USB import</b><span>Save + .bin encrypted pair</span></button>
+            <button class="quick-card" data-go="library"><span class="q-ico">▤</span><b>Saved Saves</b><span>Versions, edits and originals</span></button>
+            <button class="quick-card" data-go="safety"><span class="q-ico">ⓘ</span><b>Safety / About</b><span>Network use and credits</span></button>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h3>Your workflow</h3><span class="muted">${state.signedIn && state.paired ? 'Console ready' : 'Guided setup'}</span></div>
+          <div class="journey">${journeyHtml}</div>
+        </div>
+      </div>
+      <div>
+        <div class="panel">
+          <div class="panel-head"><h3>Console</h3><span class="badge ${state.paired ? 'ok' : ''}">${state.paired ? 'PAIRED' : 'NOT PAIRED'}</span></div>
+          ${con ? `<div><b>${esc(con.name || 'PS5')}</b></div><div class="muted">${esc(con.host || '')} · firmware ${esc(con.firmwareDisplay || '?')}</div>` : '<div class="muted">No console selected yet.</div>'}
+          <div class="row"><button class="small" data-go="connect">Manage connection</button><button class="small" data-go="pair">Pairing</button></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h3>Recent saves</h3><button class="small" data-go="library">View all</button></div>
+          ${recentHtml}
+        </div>
+      </div>
+    </div>`;
+  $$('#home-body [data-go]').forEach(el => el.onclick = () => {
+    const target = el.dataset.go;
+    go(target);
+    if (el.dataset.scroll) setTimeout(() => { const t = $('#' + el.dataset.scroll); if (t) t.scrollIntoView({behavior: 'smooth', block: 'start'}); }, 60);
+  });
+  const opc = $('#home-open-pc'), qpc = $('#home-quick-pc');
+  [opc, qpc].filter(Boolean).forEach(b => b.onclick = () => { const f = $('#file-pc'); if (f) f.click(); });
+  $$('#home-body .recent-item[data-load]').forEach(el => el.onclick = async () => {
+    try { state = await postJSON('/api/library/load', {id: el.dataset.load}); go('edit'); } catch (e) {}
+  });
 }
 
 function renderCurrent() {
   if (!state) return;
+  updateTopbar();
   $('#pill-signin').textContent = state.signedIn ? ('GarlicSaves: ' + (state.username || 'signed in')) : 'GarlicSaves: not signed in';
   $('#pill-signin').className = 'pill ' + (state.signedIn ? 'ok' : '');
   const con = state.console;
@@ -131,7 +292,8 @@ function renderCurrent() {
     $('#global-error').textContent = (err.code ? err.code + ': ' : '') + err.message;
     $('#global-error').classList.remove('hidden');
   }
-  if (screen === 'connect') renderConnect();
+  if (screen === 'home') renderHome();
+  else if (screen === 'connect') renderConnect();
   else if (screen === 'signin') renderSignin();
   else if (screen === 'pair') renderPair();
   else if (screen === 'download') renderDownload();
@@ -306,6 +468,9 @@ function renderEditMetaOnly() {
 function renderEditMeta() {
   const wrap = $('#edit-wrap'), empty = $('#edit-empty');
   const open = state.open;
+  const actions = $('#edit-actions'), hint = $('#edit-hint');
+  if (actions) actions.classList.toggle('hidden', !open);
+  if (hint) hint.classList.toggle('hidden', !open);
   if (!open) {
     empty.classList.remove('hidden');
     wrap.classList.add('hidden');
@@ -816,6 +981,9 @@ function applyI18n(root = document) {
 function bindGlobal() {
   applyI18n();
   $('#tagline').textContent = T.tagline;
+  const tc = $('#btn-top-connect'), tl = $('#btn-top-library');
+  if (tc) tc.onclick = () => go('connect');
+  if (tl) tl.onclick = () => go('library');
   $('#modified').textContent = T.modifiedNotice;
   $('#risk').textContent = T.riskNotice;
   $('#btn-discover').onclick = async (e) => {
@@ -955,7 +1123,7 @@ async function poll() {
     const next = await api('/api/state');
     const prevStage = state && state.stage;
     state = next;
-    if (screen !== 'edit') renderCurrent();
+    if (screen !== 'edit') { homeSig = ''; renderCurrent(); }
     else renderEditMetaOnly();
     // auto-advance on key stage transitions
     if (prevStage !== undefined && prevStage !== state.stage) {
@@ -976,7 +1144,7 @@ async function poll() {
     state = await api('/api/state');
     const initial = (location.hash || '').replace(/^#/, '');
     if (initial && SCREENS.some(([id]) => id === initial)) go(initial);
-    else renderCurrent();
+    else { screen = 'home'; $$('.screen').forEach(s => s.classList.add('hidden')); const hs = $('#screen-home'); if (hs) hs.classList.remove('hidden'); updateTopbar(); renderNav(); renderCurrent(); }
   } catch (e) { showGlobalError('error', e.message); }
   poll();
 })();

@@ -1,0 +1,13 @@
+{
+  "name": "pilgrim-garage",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Pilgrim Garage — Dying Light save editor (Tauri desktop app)",
+  "scripts": {
+    "tauri": "tauri",
+    "build:desktop": "bash scripts/build_tauri.sh"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0"
+  }
+}

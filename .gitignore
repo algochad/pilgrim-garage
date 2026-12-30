@@ -26,3 +26,8 @@ reference/
 
 # PyInstaller work folder
 build/
+
+# Tauri desktop shell (Rust build output + bundled Python sidecar)
+src-tauri/target/
+src-tauri/gen/
+src-tauri/resources/PilgrimGarage

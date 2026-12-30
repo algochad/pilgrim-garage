@@ -55,24 +55,31 @@ implemented and unit/mock-tested, but **no retail PS5 round trip has been verifi
 
 ## Install and run (Linux)
 
-Requires Python 3.12+ and `curl` (for GarlicSaves requests) when running from source. The
-packaged Linux app is a self-contained PyInstaller one-folder build; no admin rights are needed.
+The Linux desktop app is a **Tauri v2** native window (`src-tauri/`, Rust + WebKitGTK) that bundles
+the Python save engine as a one-file sidecar. The sidecar serves the overhauled dark workshop UI
+(Home dashboard, sidebar workflow, Saved Saves version trees) and owns all save/console logic.
+No admin rights are needed; the app window never opens a browser tab.
+
+Build dependencies (Arch): `rust`, `webkit2gtk-4.1`, `gtk3`, `libsoup3`; Python 3.12+ and `curl`
+for the sidecar. `bun`/`npm` is only needed if you want to invoke the Tauri CLI (`bunx tauri`);
+the build script below drives Cargo directly.
 
 ```bash
-# from source
+# from source (web UI in a browser tab, same engine)
 uv venv .venv --python 3.12
 uv pip install --python .venv/bin/python -r requirements.txt
 scripts/run_linux.sh                 # opens http://127.0.0.1:7283/
-# or: .venv/bin/python -m engine.dl2app
-#     .venv/bin/python -m engine.dl2 app --port 7283
 
-# build the Linux app (PyInstaller one-folder + tar.gz)
-bash scripts/build_linux.sh          # -> dist/PilgrimGarage/ and dist/PilgrimGarage-linux-x64.tar.gz
+# build the Tauri desktop app (PyInstaller one-file sidecar + Rust shell)
+bash scripts/build_tauri.sh          # -> dist/PilgrimGarageDesktop/PilgrimGarage
 
 # install for the current user (launcher + icon + ~/.local/bin/pilgrim-garage)
 bash scripts/install_linux.sh
 pilgrim-garage                       # or pick "Pilgrim Garage" in the app launcher
 ```
+
+Legacy plain-browser packaging (`scripts/build_linux.sh`, PyInstaller one-folder) is kept for
+headless/server use; `scripts/install_linux.sh` now installs the Tauri desktop app.
 
 **Linux privileged ports (needed once for PS5 pairing/download/send):** PS5 Data Transfer uses
 **TCP 1004** (control), **TCP 1005** (data) and **UDP 1006** (discovery). On Linux these are below
@@ -264,8 +271,10 @@ GARLICSAVES_LIVE_TEST=1 .venv/bin/python -m pytest tests/test_garlic.py::test_li
   untouched originals, library reload, guard errors.
 - `tests/test_fuzz.py` — random/truncated/mutated inputs never crash or hang.
 - CI (`.github/workflows/ci.yml`): lint/compile, all tests, and a PyInstaller Linux static build.
-- Linux build verified locally: `bash scripts/build_linux.sh` → `dist/PilgrimGarage/PilgrimGarage`
-  serves the UI/API.
+- Linux Tauri desktop build verified locally: `bash scripts/build_tauri.sh` →
+  `dist/PilgrimGarageDesktop/PilgrimGarage` launches the native window, spawns the bundled save
+  engine on a free loopback port and stops it when the window exits. The legacy PyInstaller
+  browser build (`bash scripts/build_linux.sh`) still serves the UI/API.
 
 Human checklist: `TESTING.md`.
 
@@ -275,13 +284,18 @@ Human checklist: `TESTING.md`.
 engine/            Python engine: dl2app.py (local app server), dl2save.py (core), dl2rtti.py
                    (typed RTTI parser), dl2garlic.py + garlic.py + credstore.py + garlic_cli.py,
                    dl2.py (CLI), curlshim.py, winpath.py, garlicbackups.py
-ui/                DL2-themed local web UI (index.html, app.js, styles.css, i18n.js)
+src-tauri/         Tauri v2 desktop shell (Rust): spawns the bundled Python sidecar, opens the
+                   native window, stops the sidecar on exit; resources/PilgrimGarage is the built
+                   one-file engine (gitignored)
+ui/                overhauled dark workshop UI served by the engine: sidebar + Home dashboard,
+                   party/connect/download/edit/send flow, Saved Saves version trees
+                   (index.html, app.js, styles.css, i18n.js)
 vendor/poc/        PS5 Data Transfer implementation (from GarlicTransfer by earthonion, GPL-3.0)
 vendor/dl2-save-editor/  MIT parser reference + IDs + 3 sample saves (test fixtures)
 assets/            Pilgrim Garage icons (not GTA/Save Garage artwork)
 docs/              architecture, app-design, dl2-save-format, dl2-ps5-layout, open-questions,
                    garlicsaves-api, ps5-roundtrip-log, transfer-network (Save Garage)
-scripts/           build_linux.sh, install_linux.sh, run_linux.sh
+scripts/           build_tauri.sh (desktop), install_linux.sh, build_linux.sh, run_linux.sh
 tests/             pytest suites (no hardware required)
 reference/         gitignored read-only upstream clones (not shipped)
 ```

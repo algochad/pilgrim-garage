@@ -10,11 +10,17 @@ design decisions not taken from upstream.
 - **Pilgrim Garage**, DL2-themed: dark weathered palette (charcoal/asphalt, dirty amber/rust
   accent, toxic-lime highlights, bone-white text), readable dark UI, one i18n table for English
   strings. Different name and logo from Save Garage (required by NOTICE term 4).
-- Single guided window served by the local engine (`http://127.0.0.1:<port>/`) and opened in the
-  user's browser (packaged builds open an app window). No external fonts/assets required; no
-  network calls except to `garlicsaves.com` and the PS5 on the LAN.
-- Layout: top step rail (Connect → Sign in → Pair → Download → Edit → Send back) plus Library and
-  Safety/About; risk notice pinned in footer.
+- **Tauri v2 desktop shell** (`src-tauri/`): a native Rust/WebKitGTK window spawns the bundled
+  Python save engine (one-file PyInstaller sidecar) on a free loopback port and loads its UI;
+  closing the window terminates the sidecar (`PR_SET_PDEATHSIG` guards against orphans). The same
+  engine/UI remains usable in a browser tab for source/headless runs.
+- Layout: persistent **left sidebar** (Workspace: Home, Connect, Sign in, Pair; Save flow:
+  Download, Edit save, Send back; Library: Saved Saves; Info: Safety/About) + top bar with page
+  kicker/title and quick Connect/Saved Saves buttons + footer risk/credit notice. The **Home**
+  dashboard has a status hero with the next best action, quick-action cards, a 5-step workflow
+  tracker (Sign in → Pair → Open/Download → Edit → Send back), current console/GarlicSaves cards
+  and recent saves. No external fonts/assets required; no network calls except to
+  `garlicsaves.com` and the console on the LAN.
 
 ## 2. Screens and step copy
 

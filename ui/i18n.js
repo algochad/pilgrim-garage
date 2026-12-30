@@ -2,10 +2,10 @@
 window.I18N = {
   en: {
     appName: 'PILGRIM GARAGE',
-    tagline: 'Dying Light 2, The Beast & Dying Light 1 save editor for retail PS5 and PC',
+    tagline: 'Dying Light 2 · The Beast · Dying Light 1 — PS5, PS4 & PC save editor',
     modifiedNotice: 'Modified version of Save Garage — not the official Save Garage.',
     riskNotice: 'Edited saves may be flagged in online or co-op play. Keep edited saves offline / single-player. There is no ban guarantee. Back up your saves.',
-    nav: { connect: '1 · Connect', signin: '2 · Sign in', pair: '3 · Pair', download: '4 · Download', edit: '5 · Edit', send: '6 · Send back', library: 'Saved Saves', safety: 'Safety / About' },
+    nav: { home: 'Home', connect: 'Connect', signin: 'Sign in', pair: 'Pair', download: 'Download', edit: 'Edit save', send: 'Send back', library: 'Saved Saves', safety: 'Safety / About' },
     common: { search: 'Search for PS5', working: 'Working…', cancel: 'Cancel', refresh: 'Refresh', openFolder: 'Open folder', edit: 'Edit', putBack: 'Put the originals back', apply: 'Apply', undo: 'Undo last change', save: 'Save edits', export: 'Export edited .sav', reset: 'Discard changes', fixCrc: 'Fix CRCs', choose: 'Choose', close: 'Close' },
     connect: {
       title: 'Connect to your PS5',
