@@ -34,7 +34,7 @@ async function api(path, opts = {}) {
   let data = null;
   if (ct.includes('application/json')) data = await res.json();
   if (!res.ok) {
-    const msg = (data && (data.message || data.error)) || ('HTTP ' + res.status);
+    const msg = (data && (data.message || data.error)) || ('HTTP ' + res.status + ' on ' + path);
     if (data && data.error) showGlobalError(data.error, msg);
     toast(msg);
     throw new Error(msg);
@@ -103,6 +103,8 @@ function renderCurrent() {
 /* ---------------------------------------------------------------- connect */
 function renderConnect() {
   const box = $('#consoles');
+  const cs = $('#connect-status');
+  if (cs) cs.textContent = state.message || '';
   const list = state.consoles || [];
   if (!list.length) {
     box.innerHTML = `<p class="muted">${esc(t('connect.empty'))}</p>`;

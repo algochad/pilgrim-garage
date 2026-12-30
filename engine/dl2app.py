@@ -262,7 +262,9 @@ def _local_ipv4_routes() -> list[tuple[str, str]]:
     return routes
 
 
-def _sweep(timeout: float = 1.5) -> list[dict[str, Any]]:
+def _sweep(timeout: float = 2.2) -> list[dict[str, Any]]:
+    """Unicast SRCH to every address in the local /24(s), repeated while listening (many Wi-Fi
+    networks drop UDP broadcasts and a single burst can miss a busy console)."""
     sys.path.insert(0, str(VENDOR))
     try:
         from poc.dt_discovery import SRCH, parse_response
@@ -272,7 +274,7 @@ def _sweep(timeout: float = 1.5) -> list[dict[str, Any]]:
         except ValueError:
             pass
     found: dict[str, dict[str, Any]] = {}
-    socks = []
+    socks: list[tuple[socket.socket, str]] = []
     import select
     try:
         for ip, _bc in _local_ipv4_routes()[1:]:
@@ -283,26 +285,35 @@ def _sweep(timeout: float = 1.5) -> list[dict[str, Any]]:
                 socks.append((s, ip))
             except OSError:
                 continue
+        targets: list[tuple[socket.socket, str]] = []
         for s, ip in socks:
             prefix = ip.rsplit('.', 1)[0]
             for n in range(1, 255):
                 host = '%s.%d' % (prefix, n)
-                if host == ip:
-                    continue
-                try:
-                    s.sendto(SRCH, (host, 1006))
-                except OSError:
-                    pass
+                if host != ip:
+                    targets.append((s, host))
         end = time.monotonic() + timeout
+        next_send = 0.0
         while socks and time.monotonic() < end:
-            readable, _, _ = select.select([s for s, _ in socks], [], [], 0.2)
+            now = time.monotonic()
+            if now >= next_send:
+                for s, host in targets:
+                    if host in found or not s.fileno() >= 0:
+                        continue
+                    try:
+                        s.sendto(SRCH, (host, DEFAULT_PORTS['discovery']))
+                    except OSError:
+                        pass
+                next_send = now + 0.35
+            readable, _, _ = select.select([s for s, _ in socks], [], [], 0.08)
             for s in readable:
-                try:
-                    data, addr = s.recvfrom(4096)
-                except OSError:
-                    continue
-                if data.startswith(b'HTTP/1.1'):
-                    found[addr[0]] = parse_response(data, addr)
+                while True:
+                    try:
+                        data, addr = s.recvfrom(4096)
+                    except (BlockingIOError, OSError):
+                        break
+                    if data.startswith(b'HTTP/1.1') and addr[0] not in found:
+                        found[addr[0]] = parse_response(data, addr)
     finally:
         for s, _ in socks:
             s.close()
@@ -1677,6 +1688,9 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(obj, dict):
             raise AppError('bad_request', 'JSON object expected')
         return obj
+
+    def do_OPTIONS(self):
+        self._send(204, b'', ctype='text/plain')
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
