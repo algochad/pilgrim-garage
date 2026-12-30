@@ -13,6 +13,7 @@ if [ -z "${PYTHON:-}" ] && [ -x "$ROOT/.venv/bin/python" ]; then PY="$ROOT/.venv
   --add-data "docs:docs" \
   --add-data "assets:assets" \
   --add-data "scripts/allow_ports_linux.sh:scripts" \
+  --add-data "scripts/allow_firewall_linux.sh:scripts" \
   --add-data "LICENSE:." --add-data "NOTICE:." --add-data "CREDITS.md:." \
   --collect-submodules cryptography --collect-submodules psutil \
   --hidden-import runpy \

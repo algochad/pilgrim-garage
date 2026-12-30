@@ -19,7 +19,8 @@ rm -rf "$APP"
 mkdir -p "$HOME/.local/lib" "$APP/scripts"
 cp -a dist/PilgrimGarage/. "$APP/"
 cp scripts/allow_ports_linux.sh "$APP/scripts/allow_ports_linux.sh"
-chmod +x "$APP/scripts/allow_ports_linux.sh"
+cp scripts/allow_firewall_linux.sh "$APP/scripts/allow_firewall_linux.sh"
+chmod +x "$APP/scripts/allow_ports_linux.sh" "$APP/scripts/allow_firewall_linux.sh"
 cp scripts/run_linux.sh "$APP/scripts/run_linux.sh" 2>/dev/null || true
 # Earlier builds installed the app inside the data folder ($DATA). Move only app files out;
 # never touch user data (library, consoles, logs, pc, config, credentials).

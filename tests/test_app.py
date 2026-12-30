@@ -19,6 +19,17 @@ ENDGAME = ROOT / 'vendor' / 'dl2-save-editor' / 'samples' / 'endgame.sav'
 GHOST = ROOT / 'vendor' / 'dl2-save-editor' / 'samples' / 'ghost.sav'
 
 
+@pytest.fixture(autouse=True)
+def _isolated_credentials(monkeypatch):
+    """Never read the developer's real OS keychain / env credentials during tests."""
+    from engine import credstore
+    monkeypatch.setattr(credstore, '_keyring_get', lambda: None)
+    monkeypatch.setattr(credstore, '_secret_tool', lambda *a, **k: None)
+    monkeypatch.setattr(credstore, '_mac_security', lambda *a, **k: None)
+    monkeypatch.delenv('GARLICSAVES_WORKER_KEY', raising=False)
+    monkeypatch.delenv('GARLICSAVES_INSTALLATION_ID', raising=False)
+
+
 @pytest.fixture()
 def app(tmp_path):
     httpd = dl2app.make_server('127.0.0.1', 0, tmp_path / 'data')

@@ -78,6 +78,9 @@ Prerequisites:
 - Linux: run `sudo bash scripts/allow_ports_linux.sh` once so non-root processes can bind TCP
   1004/1005 and UDP 1006 (otherwise the PS5 cannot see the pairing entry; the app shows
   `ports_privileged`). Verify: `cat /proc/sys/net/ipv4/ip_unprivileged_port_start` is 1004.
+- Linux firewall: if ufw is active, run `sudo bash scripts/allow_firewall_linux.sh` once (allows
+  inbound TCP 1004-1005 and UDP 1006 on the default interface). Without it the laptop finds the
+  PS5, but the PS5's Data Transfer search never reaches the laptop (CE-112025-1).
 - Retail, non-jailbroken PS5 on the same home network as the PC; DL2 installed and saved once.
 - Same subnet, no guest Wi-Fi/client isolation; IPv6 enabled on the PC's adapter (hardware-3
   PS5s on 14.23 ask for an IPv6 link-local data address; see `docs/transfer-network.md`).

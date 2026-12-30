@@ -80,10 +80,18 @@ The installed app carries the same helper at
 screens show an explicit `ports_privileged` error explaining the fix. The app itself runs without
 admin rights.
 
-**Firewall + IPv6:** allow inbound on the local network zone: TCP 1004-1005 and UDP 1006, e.g. with
-ufw: `ufw allow from <your-LAN-subnet> to any port 1004:1005 proto tcp` and
-`ufw allow from <your-LAN-subnet> to any port 1006 proto udp` (nftables/firewalld equivalent
-otherwise). Enable IPv6 on the adapter connected to the PS5.
+**Firewall + IPv6:** allow inbound on the local network zone: TCP 1004-1005 and UDP 1006. With
+ufw active (common cause of PS5 CE-112025-1: the laptop finds the PS5, but the PS5's search never
+reaches the laptop):
+
+```bash
+sudo bash scripts/allow_firewall_linux.sh
+# equivalent: sudo ufw allow in on <iface> to any port 1004:1005 proto tcp
+#             sudo ufw allow in on <iface> to any port 1006 proto udp
+```
+
+The installed app carries the helper at `~/.local/lib/pilgrim-garage/scripts/allow_firewall_linux.sh`.
+Enable IPv6 on the adapter connected to the PS5.
 
 ## Connect to GarlicSaves
 
