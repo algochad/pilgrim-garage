@@ -23,10 +23,14 @@ English strings live in one i18n table (`engine/i18n.py`, `ui/i18n.js`) **[infer
 ### 2.1 Landing / Saved Saves (Library)
 
 - Heading: "Saved Saves".
-- List of every save ever downloaded, newest first: source (PS5 / PC), game title ID, account,
-  time, files, status (Original kept · Edited · Sent back).
-- Per save: **Open folder** (opens the backup folder in the OS file manager), **Edit**, **Put the
-  originals back**, **Show change log**.
+- Grouped by PS5 console + PSN account + title: newest download first with **Download N of M**
+  and **LATEST DOWNLOAD** / **OLDER DOWNLOAD** badges; each download shows its version history
+  timeline (Downloaded → Edited → Prepared → Sent / Restored) and an expandable modification
+  tree grouped into Progression, Weapons, Inventory and Skills (field old → new).
+- Older downloads show "newer download exists: Download N" and the Send back screen blocks
+  Prepare/Send for them unless the user ticks **Use this older download anyway**.
+- Per save: **Open folder**, **Edit latest download** / **Open older download**, **Put the
+  originals back**.
 - Buttons: "Connect to PS5", "Open a PC .sav".
 - Empty state: "No saves yet. Connect your PS5 or drop a PC save file here."
 

@@ -29,7 +29,10 @@ implemented and unit/mock-tested, but **no retail PS5 round trip has been verifi
   Supports **Patch18_v112 and newer Patch20_v116** layouts through the typed RTTI parser
   (`engine/dl2rtti.py`), with a byte-scanner fallback ported from DL2_Save_Editor.
 - **Safety furniture**: untouched encrypted originals kept before decryption with SHA-256
-  manifests, Saved Saves library with **Open folder** and **Put the originals back**, risk notice
+  manifests, Saved Saves library with **Open folder**, **Put the originals back**, version chains
+  for repeated PS5 downloads (**Download N of M**, LATEST/OLDER badges, version timeline and a
+  grouped modification tree per download; older downloads cannot be sent without an explicit
+  "Use this older download anyway" override), risk notice
   (edited saves online/co-op may be flagged — keep them offline/single-player; no ban guarantee),
   "What leaves this computer" page, disk-space check, firmware detection (refuses send-back on
   14.40, where Save Garage reports a send-back bug), multi-account prompt, credential removal.
