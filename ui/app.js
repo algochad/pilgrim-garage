@@ -431,8 +431,10 @@ function renderEdit() {
   // apply/swap/skill handlers (delegated)
   $$('#edit-body [data-action="bucket-apply"]').forEach(b => b.onclick = async () => {
     const card = b.closest('[data-bucket]');
-    const level = parseInt(card.querySelector('.b-level').value, 10);
     const points = parseInt(card.querySelector('.b-points').value, 10);
+    const levelEl = card.querySelector('.b-level');
+    const level = levelEl ? parseInt(levelEl.value, 10)
+      : (String(b.dataset.name).toLowerCase() === 'inhibitors' ? points + 1 : NaN);
     if (Number.isNaN(level) || Number.isNaN(points)) { toast('Enter level and points'); return; }
     try {
       saveState = await postJSON('/api/save/progression', {name: b.dataset.name, level, points});
@@ -479,9 +481,16 @@ function renderEdit() {
 function renderBuckets(buckets) {
   if (!buckets || !buckets.length) return '';
   return `<h3>${esc(t('edit.buckets'))}</h3><p class="muted">${esc(t('edit.bucketsHint'))}</p><div class="cards">` + buckets.map(b => {
-    const editable = ['traversal', 'combat'].includes(String(b.name || '').toLowerCase());
+    const bname = String(b.name || '').toLowerCase();
+    if (bname === 'inhibitors') {
+      return `<div class="card" data-bucket="${esc(b.name)}"><h3>Inhibitors — Health &amp; Stamina</h3>
+        <div class="kv">Inhibitors used <input type="number" class="b-points" min="0" max="156" value="${b.points}"></div>
+        <div class="muted">Level ${b.level} (always points + 1; max 156 points = Level 157 = health 26 + stamina 26)</div>
+        <button class="small" data-action="bucket-apply" data-name="${esc(b.name)}">${esc(t('common.apply'))}</button></div>`;
+    }
+    const editable = ['traversal', 'combat'].includes(bname);
     if (editable) {
-      return `<div class="card" data-bucket="${esc(b.name)}"><h3>${esc(b.name)}${String(b.name).toLowerCase() === 'traversal' ? ' (parkour)' : ''}</h3>
+      return `<div class="card" data-bucket="${esc(b.name)}"><h3>${esc(b.name)}${bname === 'traversal' ? ' (parkour)' : ''}</h3>
         <div class="kv">Level <input type="number" class="b-level" min="1" max="25" value="${b.level}"></div>
         <div class="kv">Points <input type="number" class="b-points" min="0" max="330500" value="${b.points}"></div>
         <button class="small" data-action="bucket-apply" data-name="${esc(b.name)}">${esc(t('common.apply'))}</button></div>`;
@@ -666,8 +675,10 @@ function bindGlobal() {
           const name = card.dataset.bucket;
           const cur = (saveState.save.buckets || []).find(x => String(x.name).toLowerCase() === String(name).toLowerCase());
           if (!cur) continue;
-          const lv = parseInt(card.querySelector('.b-level').value, 10);
           const pts = parseInt(card.querySelector('.b-points').value, 10);
+          const lvEl = card.querySelector('.b-level');
+          const lv = lvEl ? parseInt(lvEl.value, 10)
+            : (name.toLowerCase() === 'inhibitors' ? pts + 1 : NaN);
           if (!Number.isNaN(lv) && !Number.isNaN(pts) && (lv !== cur.level || pts !== cur.points)) {
             saveState = await postJSON('/api/save/progression', {name, level: lv, points: pts});
           }

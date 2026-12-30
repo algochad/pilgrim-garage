@@ -418,3 +418,15 @@ def test_weapon_preset_endpoint_swaps_and_sets_stats(app):
     assert got['chunk']['level'] == 5519 and got['chunk']['seed'] == 22352
     assert abs(got['chunk']['durability'] - 250.0) < 0.01
     assert ss['open']['changes'] >= 1 and ss['open']['crcOk'] is True
+
+
+def test_progression_endpoint_edits_inhibitors(app):
+    base, data = app
+    st, res = post_bytes(base, '/api/pc/open?name=endgame.sav', ENDGAME.read_bytes())
+    assert st == 200, res
+    st, ss = post_json(base, '/api/save/progression', {'name': 'Inhibitors', 'points': 120})
+    assert st == 200, ss
+    b = next(x for x in ss['save']['buckets'] if x['name'] == 'Inhibitors')
+    assert (b['level'], b['points']) == (121, 120)
+    st, err = post_json(base, '/api/save/progression', {'name': 'Inhibitors', 'points': 999})
+    assert st == 400 and 'level must be 1..157' in err['message']

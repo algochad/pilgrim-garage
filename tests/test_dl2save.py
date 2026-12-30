@@ -461,7 +461,7 @@ def test_progression_edit_roundtrip_and_bounds():
     with pytest.raises(D.EditError):
         s.setProgression('Traversal', points=330501)
     with pytest.raises(D.EditError):
-        s.setProgression('Inhibitors', level=10)
+        s.setProgression('Exploration', level=10)
 
 
 def test_weapon_preset_swap_stats_rollback_and_row_guard():
@@ -504,3 +504,25 @@ def test_katana_preset_swap_level_seed_durability_cap():
         assert out.chunk.seed == 22352 and out.chunk.durability == 250.0
         assert s.crc_ok() and len(s.data) == len(s.original_body)
         break
+
+
+def test_inhibitors_bucket_edits_health_stamina_points():
+    s = D.loadSave(GHOST.read_bytes(), name='ghost.sav')
+    b = next(x for x in s.buckets if x['name'] == 'Inhibitors')
+    assert (b['level'], b['points']) == (157, 156)
+    s.setProgression('inhibitors', points=40)
+    b = next(x for x in s.buckets if x['name'] == 'Inhibitors')
+    assert (b['level'], b['points']) == (41, 40)
+    s.setProgression('inhibitors', level=60)
+    b = next(x for x in s.buckets if x['name'] == 'Inhibitors')
+    assert (b['level'], b['points']) == (60, 59)
+    s.setProgression('inhibitors', points=156)
+    b = next(x for x in s.buckets if x['name'] == 'Inhibitors')
+    assert (b['level'], b['points']) == (157, 156)
+    assert s.crc_ok() and len(s.data) == len(s.original_body)
+    s2 = D.loadSave(s.serialize(), name='ghost.sav')
+    assert next(x for x in s2.buckets if x['name'] == 'Inhibitors')['points'] == 156
+    with pytest.raises(D.EditError):
+        s.setProgression('inhibitors', points=157)
+    with pytest.raises(D.EditError):
+        s.setProgression('inhibitors', level=100, points=50)

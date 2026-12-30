@@ -51,7 +51,7 @@ window.I18N = {
       segments: 'SGDS / SGDD segments', offset: 'Offset', type: 'Type', size: 'Size', crc: 'CRC', status: 'Status', ok: 'OK', mismatch: 'MISMATCH', skipped: 'skipped',
       changes: 'Every change is listed here.', noChanges: 'No changes yet.', saveFirst: 'Save edits before sending back.',
       verified: 'Length unchanged · CRCs OK', unverified: 'Verification problem', parser: 'Parser', version: 'Version', gzip: 'gzip', crc: 'CRC',
-      buckets: 'Progression', bucketsHint: 'Traversal (parkour) and Combat can be edited: level 1–25, points 0–330500. Other counters are read-only. Saving progression counts as a change and needs a new Prepare (1 GarlicSaves encrypt job).', hint: 'Change a value, then click that row\'s Apply — or just click Save edits (it applies pending field changes first). The Change log tab lists every recorded change.', skillsHint: 'Values 0–32767. Base and legend skills are stored in the save.'
+      buckets: 'Progression', bucketsHint: 'Traversal (parkour) and Combat: level 1–25, points 0–330500. Inhibitors: 0–156 points (level = points + 1); max 156 = health 26 + stamina 26. Other counters are read-only. Saving progression counts as a change and needs a new Prepare (1 GarlicSaves encrypt job).', hint: 'Change a value, then click that row\'s Apply — or just click Save edits (it applies pending field changes first). The Change log tab lists every recorded change.', skillsHint: 'Values 0–32767. Base and legend skills are stored in the save.'
     },
     send: {
       title: 'Send your edited save back to the PS5',
