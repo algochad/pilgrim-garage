@@ -893,6 +893,7 @@ class SaveFile:
         self.segments: list[Segment] = []
         self.changes: list[dict[str, Any]] = []
         self.buckets: list[dict[str, Any]] = []
+        self._bucket_spans: dict[int, dict[str, tuple[int, str]]] = {}
         self.parser: str = 'legacy'
         self._undo_groups: list[tuple[list[tuple[int, bytes]], int]] = []
         self._op_patches: list[tuple[int, bytes]] | None = None
@@ -1058,6 +1059,16 @@ class SaveFile:
                 # name keeps trailing SGDs stripped and NUL/0x01 removed
                 base = record[:-4] if record.endswith(b'SGDs') else record
                 item.name = base.decode('latin1').replace('\x00', '').replace('\x01', '')
+        for b in self.buckets:
+            sp = self._bucket_spans.get(b.get('code'))
+            if not sp:
+                continue
+            off, fmt = sp['level']
+            if fmt:
+                b['level'] = struct.unpack_from('<' + fmt, self.data, off)[0]
+            off, fmt = sp['points']
+            if fmt:
+                b['points'] = struct.unpack_from('<' + fmt, self.data, off)[0]
         for seg in self.segments:
             if seg.type == 2:
                 seg.stored_crc = struct.unpack_from('<Q', self.data, seg.offset + 8)[0]
@@ -1083,6 +1094,61 @@ class SaveFile:
             self._end_op()
             self._refresh()
         return skill
+
+    def setProgression(self, ref: Any, level: Any = None, points: Any = None) -> dict[str, Any]:
+        """Edit Traversal (parkour) or Combat progression level/points in place.
+
+        Only the two player level buckets are enabled: the max values observed in every
+        reference save are level 25 / 330500 points.  The game's own UI shows these as the
+        Combat and parkour/Traversal levels; writing uses the RTTI field offsets and keeps
+        the file length and CRCs intact.
+        """
+        name = str(ref or '').strip().lower()
+        if name == 'parkour':
+            name = 'traversal'
+        bucket = None
+        for b in self.buckets:
+            if str(b.get('name', '')).lower() == name or str(b.get('code')) == name:
+                bucket = b
+                break
+        if bucket is None:
+            raise EditError('unknown progression bucket %r (use Traversal/parkour or Combat)' % (ref,))
+        if str(bucket.get('name', '')).lower() not in ('traversal', 'combat'):
+            raise EditError('editing %s progression is not enabled (only Traversal/parkour and Combat)' % bucket.get('name'))
+        spans = self._bucket_spans.get(bucket.get('code'))
+        if not spans:
+            raise EditError('progression offsets are unavailable for this save (legacy parser)')
+        if level is None and points is None:
+            raise EditError('give a level, points, or both')
+        updates: list[tuple[str, int, Any]] = []
+        if level is not None:
+            if isinstance(level, bool) or not isinstance(level, int):
+                raise EditError('level must be an integer')
+            if not 1 <= level <= 25:
+                raise EditError('level must be 1..25')
+            updates.append(('level', level, bucket.get('level')))
+        if points is not None:
+            if isinstance(points, bool) or not isinstance(points, int):
+                raise EditError('points must be an integer')
+            if not 0 <= points <= 330500:
+                raise EditError('points must be 0..330500')
+            updates.append(('points', points, bucket.get('points')))
+        self._begin_op()
+        try:
+            for field_name, value, old in updates:
+                off, fmt = spans[field_name]
+                if not fmt:
+                    raise EditError('no integer format for progression %s' % field_name)
+                raw = struct.pack('<' + fmt, value)
+                self._write(off, raw, {
+                    'kind': 'progression', 'target': 'progression:%s' % bucket.get('name'),
+                    'field': field_name, 'old': old, 'new': value,
+                })
+                self._update_crcs_after_edit(off, len(raw))
+        finally:
+            self._end_op()
+            self._refresh()
+        return bucket
 
     def setItemField(self, ref: Any, field_name: str, value: Any) -> InventoryItem:
         item = self.find_item(ref)
@@ -1360,6 +1426,9 @@ def _load_rtti_into(save: 'SaveFile', body: bytes) -> bool:
         (save.legend_skills if sk.kind == 'legend' else save.base_skills).append(skill)
     save.buckets = [{'code': b.code, 'name': b.name, 'level': b.level, 'points': b.points}
                     for b in r.buckets]
+    save._bucket_spans = {b.code: {'level': (b.level_offset, b.level_fmt),
+                                   'points': (b.points_offset, b.points_fmt)}
+                          for b in r.buckets if b.level_fmt and b.points_fmt}
     try:
         save.unlockables = _analyze_unlockables(body)
     except DL2Error:

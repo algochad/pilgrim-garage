@@ -348,6 +348,16 @@ function renderEdit() {
       <div class="changes-list">${ch.length ? ch.slice().reverse().map((c, i) => `<div>#${ch.length - i} · <b>${esc(c.kind)}</b> · ${esc(c.target || '')} · ${esc(c.field || '')}: ${esc(c.old)} → ${esc(c.new)}</div>`).join('') : `<p class="muted">${esc(t('edit.noChanges'))}</p>`}</div></div>`;
   }
   // apply/swap/skill handlers (delegated)
+  $$('#edit-body [data-action="bucket-apply"]').forEach(b => b.onclick = async () => {
+    const card = b.closest('[data-bucket]');
+    const level = parseInt(card.querySelector('.b-level').value, 10);
+    const points = parseInt(card.querySelector('.b-points').value, 10);
+    if (Number.isNaN(level) || Number.isNaN(points)) { toast('Enter level and points'); return; }
+    try {
+      saveState = await postJSON('/api/save/progression', {name: b.dataset.name, level, points});
+      state.open = saveState.open; renderEdit(); toast('Progression updated');
+    } catch (e) {}
+  });
   $$('#edit-body [data-action="skill-apply"]').forEach(b => b.onclick = async () => {
     const inp = $(`#edit-body input[data-name="${CSS.escape(b.dataset.name)}"][data-kind="${b.dataset.kind}"]`);
     const v = parseInt(inp.value, 10);
@@ -387,8 +397,16 @@ function renderEdit() {
 }
 function renderBuckets(buckets) {
   if (!buckets || !buckets.length) return '';
-  return `<h3>${esc(t('edit.buckets'))}</h3><div class="cards">` + buckets.map(b =>
-    `<div class="card"><h3>${esc(b.name)}</h3><div class="kv">Level ${b.level}</div><div class="kv">Points ${b.points}</div></div>`).join('') + `</div>`;
+  return `<h3>${esc(t('edit.buckets'))}</h3><p class="muted">${esc(t('edit.bucketsHint'))}</p><div class="cards">` + buckets.map(b => {
+    const editable = ['traversal', 'combat'].includes(String(b.name || '').toLowerCase());
+    if (editable) {
+      return `<div class="card" data-bucket="${esc(b.name)}"><h3>${esc(b.name)}${String(b.name).toLowerCase() === 'traversal' ? ' (parkour)' : ''}</h3>
+        <div class="kv">Level <input type="number" class="b-level" min="1" max="25" value="${b.level}"></div>
+        <div class="kv">Points <input type="number" class="b-points" min="0" max="330500" value="${b.points}"></div>
+        <button class="small" data-action="bucket-apply" data-name="${esc(b.name)}">${esc(t('common.apply'))}</button></div>`;
+    }
+    return `<div class="card"><h3>${esc(b.name)}</h3><div class="kv">Level ${b.level}</div><div class="kv">Points ${b.points}</div></div>`;
+  }).join('') + `</div>`;
 }
 
 /* ---------------------------------------------------------------- send */
@@ -560,6 +578,17 @@ function bindGlobal() {
           const v = parseInt(inp.value, 10);
           if (!Number.isNaN(v) && v !== sk.value) {
             saveState = await postJSON('/api/save/skill', {kind: sk.kind, name: sk.name, value: v});
+          }
+        }
+        // Apply pending Traversal/Combat progression inputs
+        for (const card of $$('#edit-body [data-bucket]')) {
+          const name = card.dataset.bucket;
+          const cur = (saveState.save.buckets || []).find(x => String(x.name).toLowerCase() === String(name).toLowerCase());
+          if (!cur) continue;
+          const lv = parseInt(card.querySelector('.b-level').value, 10);
+          const pts = parseInt(card.querySelector('.b-points').value, 10);
+          if (!Number.isNaN(lv) && !Number.isNaN(pts) && (lv !== cur.level || pts !== cur.points)) {
+            saveState = await postJSON('/api/save/progression', {name, level: lv, points: pts});
           }
         }
         // Apply pending item field inputs on visible inventory rows

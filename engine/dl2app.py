@@ -2033,6 +2033,28 @@ class Handler(BaseHTTPRequestHandler):
                     STATE['message'] = 'Changed skill %s to %s' % (ref, value)
                 self._json(200, save_state())
                 return
+            if path == '/api/save/progression':
+                body = self._json_body()
+                entry, save = require_open()
+                name = body.get('name')
+                level = body.get('level')
+                points = body.get('points')
+                if level in ('', None):
+                    level = None
+                if points in ('', None):
+                    points = None
+                if isinstance(level, str) and level.strip().lstrip('-').isdigit():
+                    level = int(level)
+                if isinstance(points, str) and points.strip().lstrip('-').isdigit():
+                    points = int(points)
+                bucket = save.setProgression(name, level=level, points=points)
+                with LOCK:
+                    STATE['open'] = open_meta()
+                    STATE['error'] = None
+                    STATE['message'] = 'Changed progression %s (level %s, points %s)' % (
+                        bucket.get('name'), bucket.get('level'), bucket.get('points'))
+                self._json(200, save_state())
+                return
             if path == '/api/save/item':
                 body = self._json_body()
                 entry, save = require_open()

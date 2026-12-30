@@ -47,6 +47,8 @@ SKILL_CLASS = 'Skills::SkillInstance'
 ITEM_CLASS = 'Savegame::Inventory::Item'
 ITEMID_CLASS = 'Savegame::Inventory::ItemId'
 MOD_CLASS = 'Savegame::Inventory::BaseItem::Mod'
+_INT_FMT = {T_INT8: 'b', T_INT16: 'h', T_INT32: 'i', T_UINT32: 'I',
+            T_UINT64: 'Q', T_U008: 'Q'}
 BUCKET_CLASS = 'Savegame::ProgressionState::Bucket'
 NEEDED = {SKILL_CLASS, ITEM_CLASS, ITEMID_CLASS, MOD_CLASS, BUCKET_CLASS}
 
@@ -124,6 +126,10 @@ class RttiBucket:
     name: str
     level: int
     points: int
+    level_offset: int = 0
+    points_offset: int = 0
+    level_fmt: str = ''
+    points_fmt: str = ''
 
 
 @dataclass
@@ -447,7 +453,9 @@ def parseRtti(body: bytes | bytearray) -> RttiSave:
             if ty and lv and pts:
                 code, label = ty.value if isinstance(ty.value, tuple) else (0, '')
                 buckets.append(RttiBucket(code=int(code), name=str(label), level=int(lv.value),
-                                          points=int(pts.value)))
+                                          points=int(pts.value),
+                                          level_offset=lv.offset, points_offset=pts.offset,
+                                          level_fmt=_INT_FMT.get(lv.type, ''), points_fmt=_INT_FMT.get(pts.type, '')))
         elif cn == ITEMID_CLASS and e.fields:
             itemid_by_chunk[(e.chunk, e.id)] = e
         elif cn == ITEM_CLASS:

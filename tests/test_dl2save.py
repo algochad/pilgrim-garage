@@ -433,3 +433,32 @@ def test_no_network_imports_in_core():
     src = (ROOT / 'engine' / 'dl2save.py').read_text()
     for word in ('socket', 'requests', 'urllib', 'http.client'):
         assert word not in src
+
+
+def test_progression_edit_roundtrip_and_bounds():
+    raw = GHOST.read_bytes()
+    s = load(GHOST)
+    b = D.loadSave(raw, name='ghost.sav')
+    before_len = len(s.data)
+    s.setProgression('parkour', level=10, points=12345)
+    s.setProgression('Combat', level=20, points=200000)
+    tr = next(x for x in s.buckets if x['name'] == 'Traversal')
+    co = next(x for x in s.buckets if x['name'] == 'Combat')
+    assert (tr['level'], tr['points']) == (10, 12345)
+    assert (co['level'], co['points']) == (20, 200000)
+    assert len(s.data) == before_len and s.crc_ok()
+    out = s.serialize()
+    s2 = D.loadSave(out, name='ghost.sav')
+    tr2 = next(x for x in s2.buckets if x['name'] == 'Traversal')
+    assert (tr2['level'], tr2['points']) == (10, 12345)
+    # undo restores bytes and bucket view
+    assert s.undo_last() is not None
+    co = next(x for x in s.buckets if x['name'] == 'Combat')
+    assert (co['level'], co['points']) == (25, 330500)
+    # invalid bounds and read-only buckets are refused
+    with pytest.raises(D.EditError):
+        s.setProgression('Traversal', level=26)
+    with pytest.raises(D.EditError):
+        s.setProgression('Traversal', points=330501)
+    with pytest.raises(D.EditError):
+        s.setProgression('Inhibitors', level=10)

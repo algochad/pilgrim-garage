@@ -373,3 +373,22 @@ def test_send_confirm_persists_and_prepared_image_reuse(app):
     # editing the save afterwards invalidates the old encrypted image (must re-prepare)
     edited.write_bytes(b'edited-v2')
     assert dl2app._prepared_image(sess, lib, edited) is None
+
+
+def test_progression_endpoint_edits_traversal_and_combat(app):
+    base, data = app
+    raw = ENDGAME.read_bytes()
+    st, res = post_bytes(base, '/api/pc/open?name=endgame.sav', raw)
+    assert st == 200, res
+    st, ss = post_json(base, '/api/save/progression', {'name': 'parkour', 'level': 10, 'points': 12345})
+    assert st == 200, ss
+    buckets = {b['name']: b for b in ss['save']['buckets']}
+    assert buckets['Traversal']['level'] == 10 and buckets['Traversal']['points'] == 12345
+    st, ss = post_json(base, '/api/save/progression', {'name': 'Combat', 'level': 20, 'points': 200000})
+    assert st == 200, ss
+    assert {b['name']: b for b in ss['save']['buckets']}['Combat']['level'] == 20
+    st, ss = post_json(base, '/api/save/apply', {})
+    assert st == 200, ss
+    assert ss['open']['changes'] >= 2
+    st, err = post_json(base, '/api/save/progression', {'name': 'Traversal', 'level': 99, 'points': 0})
+    assert st == 400 and ('level must be 1..25' in err['message'])
