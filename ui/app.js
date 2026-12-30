@@ -488,11 +488,15 @@ function renderBuckets(buckets) {
         <div class="muted">Level ${b.level} (always points + 1; max 156 points = Level 157 = health 26 + stamina 26)</div>
         <button class="small" data-action="bucket-apply" data-name="${esc(b.name)}">${esc(t('common.apply'))}</button></div>`;
     }
-    const editable = ['traversal', 'combat'].includes(bname);
+    const editable = ['traversal', 'combat', 'legendpoints'].includes(bname);
     if (editable) {
-      return `<div class="card" data-bucket="${esc(b.name)}"><h3>${esc(b.name)}${bname === 'traversal' ? ' (parkour)' : ''}</h3>
-        <div class="kv">Level <input type="number" class="b-level" min="1" max="25" value="${b.level}"></div>
-        <div class="kv">Points <input type="number" class="b-points" min="0" max="330500" value="${b.points}"></div>
+      const maxLv = bname === 'legendpoints' ? 300 : 25;
+      const maxPts = bname === 'legendpoints' ? 11118000 : 330500;
+      const label = bname === 'legendpoints' ? 'LegendPoints — Legend Level &amp; XP' : (esc(b.name) + (bname === 'traversal' ? ' (parkour)' : ''));
+      return `<div class="card" data-bucket="${esc(b.name)}"><h3>${label}</h3>
+        <div class="kv">Level <input type="number" class="b-level" min="1" max="${maxLv}" value="${b.level}"></div>
+        <div class="kv">Points <input type="number" class="b-points" min="0" max="${maxPts}" value="${b.points}"></div>
+        ${bname === 'legendpoints' ? `<div class="muted">Reference max: Level 300 · Points 11118000 (older patch max 250 · 7968000).</div>` : ''}
         <button class="small" data-action="bucket-apply" data-name="${esc(b.name)}">${esc(t('common.apply'))}</button></div>`;
     }
     return `<div class="card"><h3>${esc(b.name)}</h3><div class="kv">Level ${b.level}</div><div class="kv">Points ${b.points}</div></div>`;

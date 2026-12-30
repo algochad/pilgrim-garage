@@ -471,3 +471,13 @@ def test_library_versions_tree_latest_and_stale_guard(app):
     st, res = post_json(base, '/api/send/confirm', {'allowStale': True})
     assert st == 200 and res['send']['allowStale'] is True
     assert res['send']['deleteConfirmed'] is False
+
+
+def test_progression_endpoint_edits_legendpoints(app):
+    base, data = app
+    st, res = post_bytes(base, '/api/pc/open?name=endgame.sav', ENDGAME.read_bytes())
+    assert st == 200, res
+    st, ss = post_json(base, '/api/save/progression', {'name': 'LegendPoints', 'level': 300, 'points': 11118000})
+    assert st == 200, ss
+    b = next(x for x in ss['save']['buckets'] if x['name'] == 'LegendPoints')
+    assert (b['level'], b['points']) == (300, 11118000)

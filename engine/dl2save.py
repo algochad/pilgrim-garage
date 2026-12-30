@@ -1101,27 +1101,31 @@ class SaveFile:
         return skill
 
     def setProgression(self, ref: Any, level: Any = None, points: Any = None) -> dict[str, Any]:
-        """Edit Traversal (parkour), Combat, or Inhibitors progression in place.
+        """Edit Traversal (parkour), Combat, Inhibitors, or LegendPoints progression in place.
 
         Traversal/Combat maxima observed in every reference save: level 25 / 330500 points.
         Inhibitors (health + stamina upgrades): all reference saves are level 157 /
         156 points (156 inhibitors = max health 26 + max stamina 26 at 3 per rank), and
-        level is always points + 1; passing points alone derives the level.  Writing uses
-        the RTTI field offsets and keeps the file length and CRCs intact.
+        level is always points + 1; passing points alone derives the level.
+        LegendPoints (legend level/XP): reference saves reach level 300 / 11,118,000
+        points (level 250 / 7,968,000 at older patch).  Writing uses the RTTI field
+        offsets and keeps the file length and CRCs intact.
         """
         name = str(ref or '').strip().lower()
         if name == 'parkour':
             name = 'traversal'
+        if name in ('legend', 'legend_points', 'legendpoints'):
+            name = 'legendpoints'
         bucket = None
         for b in self.buckets:
             if str(b.get('name', '')).lower() == name or str(b.get('code')) == name:
                 bucket = b
                 break
         if bucket is None:
-            raise EditError('unknown progression bucket %r (use Traversal/parkour, Combat or Inhibitors)' % (ref,))
+            raise EditError('unknown progression bucket %r (use Traversal/parkour, Combat, Inhibitors or LegendPoints)' % (ref,))
         bucket_name = str(bucket.get('name', '')).lower()
-        if bucket_name not in ('traversal', 'combat', 'inhibitors'):
-            raise EditError('editing %s progression is not enabled (only Traversal/parkour, Combat and Inhibitors)' % bucket.get('name'))
+        if bucket_name not in ('traversal', 'combat', 'inhibitors', 'legendpoints'):
+            raise EditError('editing %s progression is not enabled (only Traversal/parkour, Combat, Inhibitors and LegendPoints)' % bucket.get('name'))
         spans = self._bucket_spans.get(bucket.get('code'))
         if not spans:
             raise EditError('progression offsets are unavailable for this save (legacy parser)')
@@ -1136,7 +1140,12 @@ class SaveFile:
                 if level != points + 1:
                     raise EditError('Inhibitors level must equal points + 1 (max points 156, level 157)')
         updates: list[tuple[str, int, Any]] = []
-        max_level, max_points = (157, 156) if bucket_name == 'inhibitors' else (25, 330500)
+        if bucket_name == 'inhibitors':
+            max_level, max_points = 157, 156
+        elif bucket_name == 'legendpoints':
+            max_level, max_points = 300, 11118000
+        else:
+            max_level, max_points = 25, 330500
         if level is not None:
             if isinstance(level, bool) or not isinstance(level, int):
                 raise EditError('level must be an integer')

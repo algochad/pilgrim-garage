@@ -526,3 +526,19 @@ def test_inhibitors_bucket_edits_health_stamina_points():
         s.setProgression('inhibitors', points=157)
     with pytest.raises(D.EditError):
         s.setProgression('inhibitors', level=100, points=50)
+
+
+def test_legendpoints_bucket_edit_bounds_and_roundtrip():
+    s = D.loadSave(GHOST.read_bytes(), name='ghost.sav')
+    b = next(x for x in s.buckets if x['name'] == 'LegendPoints')
+    assert b['level'] == 250
+    s.setProgression('legend', level=300, points=11118000)
+    b = next(x for x in s.buckets if x['name'] == 'LegendPoints')
+    assert (b['level'], b['points']) == (300, 11118000)
+    assert s.crc_ok() and len(s.data) == len(s.original_body)
+    s2 = D.loadSave(s.serialize(), name='ghost.sav')
+    assert next(x for x in s2.buckets if x['name'] == 'LegendPoints')['level'] == 300
+    with pytest.raises(D.EditError):
+        s.setProgression('LegendPoints', level=301, points=0)
+    with pytest.raises(D.EditError):
+        s.setProgression('LegendPoints', level=1, points=11118001)
