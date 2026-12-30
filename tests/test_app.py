@@ -400,3 +400,21 @@ def test_send_transfer_completion_detection():
     assert dl2app.send_transfer_complete(2, waiting) is True        # after save files reached PS5
     assert dl2app.send_transfer_complete(2, '[data] GFP5 chunk id=50') is False
     assert dl2app.send_transfer_complete(1, '[cmd] session ended: closed') is True
+
+
+def test_weapon_preset_endpoint_swaps_and_sets_stats(app):
+    base, data = app
+    raw = ENDGAME.read_bytes()
+    st, res = post_bytes(base, '/api/pc/open?name=endgame.sav', raw)
+    assert st == 200, res
+    st, _h, js = get(base, '/api/save/state')
+    sv = json.loads(js)['save']
+    ri = next(i for i, r in enumerate(sv['rows']) if r['name'] == 'Weapons')
+    si, it = next((i, x) for i, x in enumerate(sv['rows'][ri]['items']) if x.get('nameCapacity', 0) >= 16)
+    st, ss = post_json(base, '/api/save/weapon-preset', {'ref': [ri, si], 'id': 'wpn_2hs_i_fpp_r6'})
+    assert st == 200, ss
+    got = ss['save']['rows'][ri]['items'][si]
+    assert got['name'] == 'wpn_2hs_i_fpp_r6'
+    assert got['chunk']['level'] == 5519 and got['chunk']['seed'] == 22352
+    assert abs(got['chunk']['durability'] - 1000.0) < 0.01
+    assert ss['open']['changes'] >= 1 and ss['open']['crcOk'] is True

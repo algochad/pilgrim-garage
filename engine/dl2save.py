@@ -876,6 +876,11 @@ def _scan_segments(data: bytes | bytearray) -> list[Segment]:
 # --------------------------------------------------------------------------------------------
 
 
+WEAPON_PRESET_LEVEL = 5519      # raw m_Seed level field: item level 21 (>>8) + 0x8F rarity/stats bits
+WEAPON_PRESET_SEED = 22352      # community "legendary stats" weapon seed (Marcel-TO DL2_Save_Editor FAQ)
+WEAPON_PRESET_DURABILITY = 1000.0
+
+
 class SaveFile:
     """Parsed Dying Light 2 save with in-place edits and CRC-64 maintenance."""
 
@@ -1253,6 +1258,33 @@ class SaveFile:
             self._end_op()
             self._refresh()
         return self.find_item((item.row, item.slot))
+
+    def applyWeaponPreset(self, ref: Any, new_id: str, level: int = WEAPON_PRESET_LEVEL,
+                          seed: int = WEAPON_PRESET_SEED,
+                          durability: float = WEAPON_PRESET_DURABILITY) -> InventoryItem:
+        """Swap a Weapons-row item to a new weapon ID and apply the legendary preset stats.
+
+        The whole operation rolls back if any step fails (e.g. the new ID does not fit the
+        item's record capacity), so a failed quick replace leaves the save untouched.
+        """
+        item = self.find_item(ref)
+        if self.rows[item.row].name != 'Weapons':
+            raise EditError('weapon presets only apply to items in the Weapons tab')
+        data0 = bytes(self.data)
+        changes0 = list(self.changes)
+        undo0 = list(self._undo_groups)
+        try:
+            self.swapItemId(ref, new_id)
+            self.setItemField(ref, 'level', level)
+            self.setItemField(ref, 'seed', seed)
+            self.setItemField(ref, 'durability', durability)
+        except BaseException:
+            self.data[:] = data0
+            self.changes = changes0
+            self._undo_groups = undo0
+            self._refresh()
+            raise
+        return self.find_item(ref)
 
     # ---- CRC & serialization ----------------------------------------------
     def crc_problems(self) -> list[dict[str, Any]]:

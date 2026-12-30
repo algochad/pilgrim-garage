@@ -462,3 +462,28 @@ def test_progression_edit_roundtrip_and_bounds():
         s.setProgression('Traversal', points=330501)
     with pytest.raises(D.EditError):
         s.setProgression('Inhibitors', level=10)
+
+
+def test_weapon_preset_swap_stats_rollback_and_row_guard():
+    raw = GHOST.read_bytes()
+    s = D.loadSave(raw, name='ghost.sav')
+    wrow = next(i for i, r in enumerate(s.rows) if r.name == 'Weapons')
+    item = next(it for it in s.rows[wrow].items if it.name_capacity >= 16)
+    before_name = item.name
+    out = s.applyWeaponPreset((wrow, s.rows[wrow].items.index(item)), 'wpn_2hs_i_fpp_r6')
+    assert out.name == 'wpn_2hs_i_fpp_r6'
+    assert (out.chunk.level, out.chunk.seed, out.chunk.durability) == (5519, 22352, 1000.0)
+    assert s.crc_ok() and len(s.data) == len(s.original_body)
+    # roundtrip through serialization
+    s2 = D.loadSave(s.serialize(), name='ghost.sav')
+    it2 = s2.rows[wrow].items[s.rows[wrow].items.index(item)]
+    assert it2.name == 'wpn_2hs_i_fpp_r6' and it2.chunk.level == 5519
+    # failed swap rolls back completely
+    snapshot = bytes(s.data)
+    with pytest.raises(D.ItemIdTooLongError):
+        s.applyWeaponPreset((wrow, s.rows[wrow].items.index(item)), 'wpn_1hs_mach_s_fpp_r6_dukes_extra_long')
+    assert bytes(s.data) == snapshot
+    # only the Weapons row is accepted
+    other = next(i for i, r in enumerate(s.rows) if r.name != 'Weapons' and r.items)
+    with pytest.raises(D.EditError):
+        s.applyWeaponPreset((other, 0), 'wpn_2hs_i_fpp_r6')

@@ -12,7 +12,18 @@ let editTab = 'skills';
 let itemFilter = '';
 let rowFilter = 'all';
 let itemLimit = 300;
+let weaponSourceIdx = null;
+let weaponTargetId = null;
 let busy = false;
+
+const WEAPON_PRESETS = [
+  {id: 'wpn_15hs_d_fpp_r6', label: 'wpn_15hs_d_fpp_r6 — 1.5H blade r6 (needs cap 17)'},
+  {id: 'wpn_2hs_i_fpp_r6', label: 'wpn_2hs_i_fpp_r6 — 2H sword r6 (needs cap 16)'},
+  {id: 'wpn_2hb_n_fpp_r6', label: 'wpn_2hb_n_fpp_r6 — 2H blunt r6 (needs cap 16)'},
+  {id: 'wpn_1hs_axe_p_fpp_r6_dukes', label: 'wpn_1hs_axe_p_fpp_r6_dukes — 1H axe Dukes r6 (needs cap 26)'},
+  {id: 'wpn_1hs_mach_s_fpp_r6_dukes', label: 'wpn_1hs_mach_s_fpp_r6_dukes — 1H machete Dukes r6 (needs cap 27)'},
+  {id: 'wpn_1hb_mace_b_fpp_r5_renegades', label: 'wpn_1hb_mace_b_fpp_r5_renegades — 1H mace Renegades r5 (needs cap 31)'},
+];
 
 function toast(msg) {
   const el = $('#toast');
@@ -303,6 +314,29 @@ function renderEdit() {
       if (rowFilter !== 'all' && rowFilter !== String(ri)) return;
       items.push({ri, si, it, rowName: row.name});
     }));
+    const wRowIdx = rows.findIndex(r => String(r.name).toLowerCase() === 'weapons');
+    let weaponPanel = '';
+    if (wRowIdx >= 0 && rows[wRowIdx].items.length) {
+      const wItems = rows[wRowIdx].items.map((it, si) => ({si, it}));
+      if (weaponSourceIdx === null || !wItems.some(w => w.si === weaponSourceIdx)) {
+        const pool = wItems.filter(w => w.it.nameCapacity >= 16);
+        const pick = (pool.length ? pool : wItems).slice().sort((a, b) =>
+          (a.it.chunk.level - b.it.chunk.level) || ((a.it.chunk.durability || 0) - (b.it.chunk.durability || 0)))[0];
+        weaponSourceIdx = pick ? pick.si : null;
+      }
+      const src = wItems.find(w => w.si === weaponSourceIdx);
+      if (src) {
+        const fits = WEAPON_PRESETS.filter(p => p.id.length <= src.it.nameCapacity);
+        if (!fits.some(p => p.id === weaponTargetId)) weaponTargetId = fits.length ? fits[0].id : null;
+        weaponPanel = `<div class="panel"><div class="row">
+          <b>Weapon quick replace</b>
+          <label>Replace <select id="wp-source">${wItems.map(w => `<option value="${w.si}" ${w.si === weaponSourceIdx ? 'selected' : ''}>${esc(w.it.name)} · cap ${w.it.nameCapacity} · Level ${w.it.chunk.level}</option>`).join('')}</select></label>
+          <label>with <select id="wp-target">${fits.map(p => `<option value="${esc(p.id)}" ${p.id === weaponTargetId ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}</select></label>
+          <button id="wp-apply" class="primary" ${fits.length ? '' : 'disabled'}>Swap + max stats</button>
+          <span class="muted">Auto-sets ID + Level 5519 + Seed 22352 + Durability 1000. Click Save edits afterwards.</span>
+        </div>${fits.length ? '' : '<p class="muted">No preset ID fits this weapon\'s record capacity.</p>'}</div>`;
+      }
+    }
     body.innerHTML = `<div class="tab-body">
       <div class="row">
         <input type="text" id="item-filter" placeholder="${esc(t('edit.searchItems'))}" value="${esc(itemFilter)}" style="min-width:260px">
@@ -310,6 +344,7 @@ function renderEdit() {
         <span class="muted">${items.length} item(s)</span>
         <button id="btn-fix-crc">${esc(t('common.fixCrc'))}</button>
       </div>
+      ${weaponPanel}
       <div class="item-table-wrap"><table>
         <thead><tr><th>Tab</th><th>Item ID</th><th>${esc(t('edit.level'))}</th><th>${esc(t('edit.seed'))}</th><th>${esc(t('edit.amount'))}</th><th>${esc(t('edit.durability'))}</th><th>New ID (≤ capacity)</th><th></th></tr></thead>
         <tbody>${items.slice(0, itemLimit).map(({ri, si, it, rowName}) => `<tr data-r="${ri}" data-s="${si}">
@@ -327,6 +362,20 @@ function renderEdit() {
     </div>`;
     $('#item-filter').oninput = (e) => { itemFilter = e.target.value; itemLimit = 300; renderEdit(); $('#item-filter').focus(); };
     $('#row-filter').onchange = (e) => { rowFilter = e.target.value; itemLimit = 300; renderEdit(); };
+    const wpSource = $('#wp-source');
+    if (wpSource) wpSource.onchange = (e) => { weaponSourceIdx = parseInt(e.target.value, 10); weaponTargetId = null; renderEdit(); };
+    const wpTarget = $('#wp-target');
+    if (wpTarget) wpTarget.onchange = (e) => { weaponTargetId = e.target.value; };
+    const wpApply = $('#wp-apply');
+    if (wpApply) wpApply.onclick = async () => {
+      const curRows = saveState.save.rows || [];
+      const ri = curRows.findIndex(r => String(r.name).toLowerCase() === 'weapons');
+      if (ri < 0 || weaponSourceIdx === null || !weaponTargetId) { toast('Pick a weapon and replacement first'); return; }
+      try {
+        saveState = await postJSON('/api/save/weapon-preset', {ref: [ri, weaponSourceIdx], id: weaponTargetId});
+        state.open = saveState.open; renderEdit(); toast('Weapon replaced + preset stats applied');
+      } catch (e) {}
+    };
     const more = $('#btn-more-items');
     if (more) more.onclick = () => { itemLimit += 300; renderEdit(); };
     $('#btn-fix-crc').onclick = async () => { try { saveState = await postJSON('/api/save/fixcrc', {}); state.open = saveState.open; renderEdit(); toast('CRCs fixed'); } catch (e) {} };

@@ -2081,6 +2081,27 @@ class Handler(BaseHTTPRequestHandler):
                         bucket.get('name'), bucket.get('level'), bucket.get('points'))
                 self._json(200, save_state())
                 return
+            if path == '/api/save/weapon-preset':
+                body = self._json_body()
+                entry, save = require_open()
+                ref = body.get('ref')
+                if isinstance(ref, list):
+                    ref = tuple(ref)
+                new_id = body.get('id')
+                if not isinstance(new_id, str) or not new_id:
+                    raise AppError('bad_request', 'Weapon ID is required')
+                item = save.applyWeaponPreset(ref, new_id)
+                with LOCK:
+                    STATE['open'] = open_meta()
+                    STATE['error'] = None
+                    STATE['message'] = 'Replaced weapon with %s (Level %d, Seed %d, Durability %.0f)' % (
+                        item.name, dl2save.WEAPON_PRESET_LEVEL, dl2save.WEAPON_PRESET_SEED,
+                        dl2save.WEAPON_PRESET_DURABILITY)
+                add_log('Weapon preset applied: %s (level %d, seed %d, durability %.0f)' % (
+                    item.name, dl2save.WEAPON_PRESET_LEVEL, dl2save.WEAPON_PRESET_SEED,
+                    dl2save.WEAPON_PRESET_DURABILITY))
+                self._json(200, save_state())
+                return
             if path == '/api/save/item':
                 body = self._json_body()
                 entry, save = require_open()
