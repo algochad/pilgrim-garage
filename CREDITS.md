@@ -281,3 +281,15 @@ Modified from the projects above, November 2026:
   writes the value the forum method uses, "Deliver it to both characters" writes the game's own delivered-and-read
   value. Reported by eversi1ver, from a GTA forum post. Story mode only; not tested on a PS5 on a save past Chapter 4
   yet, where the activity normally can no longer be started.
+
+---
+
+## Dying Light 2 additions (Pilgrim Garage)
+
+- **Dying Light 2 Save Editor** by Marcel-TO and zCaazual —
+  https://github.com/Marcel-TO/DL2_Save_Editor — MIT License. The save parser
+  (`file_analyser.rs`, `struct_data.rs`), item ID lists and the `endgame.sav`, `ghost.sav` and
+  `christmas.sav` samples are vendored under `vendor/dl2-save-editor/` and used as test fixtures.
+- **Dying_Light_2_Checksum** by B-a-t-a-n-g — https://github.com/B-a-t-a-n-g/Dying_Light_2_Checksum —
+  read as a reference for the SGDS/SGDD CRC-64 field layout and polynomial parameters; no code
+  copied.

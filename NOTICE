@@ -70,3 +70,28 @@ OFFICIAL RELEASES
 Official Save Garage releases are published only at https://github.com/NotHGM/save-garage/releases. Each one since
 1.30.0 is signed with Save Garage's release key, and Save Garage checks that signature before it installs an update (see "Updates" in
 the README). Builds from anywhere else are not made or checked by NotHGM.
+
+
+PILGRIM GARAGE (modified version of Save Garage)
+
+Pilgrim Garage is a modified version of Save Garage, adapted for Dying Light 2. It is not the
+official Save Garage and is neither made, checked nor supported by NotHGM. It keeps the name
+Pilgrim Garage as required by term 4 of Save Garage's additional terms and does not use the Save
+Garage name or logo as a mark. The line required by term 1 appears in the README and in the app's
+About/Credits view:
+
+  Based on Save Garage by NotHGM (https://github.com/NotHGM/save-garage)
+
+Dying Light 2 additions include:
+- engine/dl2save.py: a Python port of the Dying Light 2 save parser from DL2_Save_Editor by
+  Marcel-TO and zCaazual (https://github.com/Marcel-TO/DL2_Save_Editor), MIT License. Copyright
+  (c) 2023 Marcel T.O. The MIT notice is kept in vendor/dl2-save-editor/LICENSE and reproduced in
+  engine/dl2save.py.
+- vendor/dl2-save-editor/: the upstream Rust parser, ID lists and three sample saves, copied
+  verbatim from DL2_Save_Editor (MIT).
+- The SGDS/SGDD CRC-64 parameters were verified against the raw sample saves and read from
+  Dying_Light_2_Checksum (https://github.com/B-a-t-a-n-g/Dying_Light_2_Checksum, no license);
+  no code was copied from it.
+
+The GPL-3.0 license and all of Save Garage's additional terms above continue to apply to the whole
+work.
