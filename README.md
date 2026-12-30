@@ -8,124 +8,231 @@ plus an offline PC `.sav` mode that shares the same editor core.
 > adapted for Dying Light 2 and renamed Pilgrim Garage. It is not the official Save Garage and is
 > neither made, checked nor supported by NotHGM.
 >
-> Based on Save Garage by NotHGM (https://github.com/NotHGM/save-garage)
+> **Based on Save Garage by NotHGM (https://github.com/NotHGM/save-garage)**
 
-Work in progress — see `docs/` for the architecture, the DL2 save format notes, and
-`docs/open-questions.md` for what has not been verified on hardware yet.
+**Hardware status:** the PS5 Connect → Sign in → Pair → Download → Edit → Send back code path is
+implemented and unit/mock-tested, but **no retail PS5 round trip has been verified in this build**
+(no PS5/save/GarlicSaves account was reachable). PC `.sav` editing is fully tested offline. See
+`docs/dl2-ps5-layout.md`, `docs/ps5-roundtrip-log.md`, `docs/open-questions.md` and `TESTING.md`.
 
-## Command line (offline save core)
+## What it does
+
+- **PS5 retail flow** in one guided window: Connect (UDP 1006 discovery) → Sign in (GarlicSaves
+  device code only, never PSN) → Pair (once per console, "Pilgrim Garage Pairing") → Download
+  (PS5 power-button prompt, transfer catalogue, untouched original stored before decryption,
+  GarlicSaves decrypt, layout discovery) → Edit → Send back (encrypt for the same PSN account,
+  user deletes the console save first, then Data Transfer sends it).
+- **PC flow (offline)**: drag-drop `.sav` → edit → export; zero network calls.
+- **Editor**: skills (base + legend, typed RTTI values), inventory items (level, seed, amount,
+  durability, same-size-or-smaller item ID swaps, mod names), read-only unlockables, progression
+  buckets (player/legend levels), SGDS/SGDD segment table with CRC status, change log with undo.
+  Supports **Patch18_v112 and newer Patch20_v116** layouts through the typed RTTI parser
+  (`engine/dl2rtti.py`), with a byte-scanner fallback ported from DL2_Save_Editor.
+- **Safety furniture**: untouched encrypted originals kept before decryption with SHA-256
+  manifests, Saved Saves library with **Open folder** and **Put the originals back**, risk notice
+  (edited saves online/co-op may be flagged — keep them offline/single-player; no ban guarantee),
+  "What leaves this computer" page, disk-space check, firmware detection (refuses send-back on
+  14.40, where Save Garage reports a send-back bug), multi-account prompt, credential removal.
+
+### Supported identifiers
+
+- PS5 title IDs: `PPSA02261` (NA), `PPSA02262` (EU), `PPSA04124` (EU), `PPSA04197` (JP).
+- PC saves: Steam `<Steam>/userdata/<id>/534380/remote/out/save`; Epic
+  `%USERPROFILE%/Documents/Dying Light 2/out/storage/`.
+- PS5 system software: transfer transport tested by Save Garage on 14.23; hardware-3 consoles
+  (Pro/Slim) ask for IPv6 data (enable IPv6 on the PC adapter); 14.40 send-back is refused with
+  an explanation.
+
+## Install and run
+
+### From source
+
+Requires Python 3.12+ and `curl` (for GarlicSaves requests); Linux/macOS/Windows.
+
+```bash
+uv venv .venv --python 3.12
+uv pip install --python .venv/bin/python -r requirements.txt
+.venv/bin/python -m engine.dl2app          # opens http://127.0.0.1:7283/
+# or: .venv/bin/python -m engine.dl2 app --port 7283
+```
+
+No admin rights are needed. PS5 discovery needs inbound firewall access on the local subnet:
+**TCP 1004** (control), **TCP 1005** (data), **UDP 1006** (discovery). Allow them manually in your
+firewall for the Private/local profile; on Windows also turn on **Network discovery** and
+**File and printer sharing** for Private networks. Enable IPv6 on the adapter connected to the
+PS5. The app never asks for admin rights and never edits firewall rules.
+
+### Installers (unsigned)
+
+Build scripts use PyInstaller and our DL2-themed icons (`assets/`):
+
+- **Windows (primary)**: `scripts\build_windows.bat` → `dist\PilgrimGarage\PilgrimGarage.exe`;
+  optional installer via Inno Setup: compile `scripts/installer_windows.iss` (per-user install,
+  `PrivilegesRequired=lowest`). Unsigned: SmartScreen may show "Windows protected your PC" →
+  **More info → Run anyway**.
+- **macOS**: `scripts/build_macos.sh` → `dist/PilgrimGarage.app`. Unsigned: right-click → **Open**;
+  allow **Local Network** in Privacy & Security (needed for PS5 discovery).
+- **Linux**: `scripts/build_linux.sh` → `dist/PilgrimGarage/` + tar.gz.
+
+## Command line (offline core + GarlicSaves)
 
 ```bash
 python -m engine.dl2 inspect save.sav [--json] [--no-items]
 python -m engine.dl2 verify save.sav [--json]
 python -m engine.dl2 fix-crc save.sav [-o out.sav | --in-place]
-python -m engine.dl2 set-skill save.sav height_jump_skill 300 [-o out.sav | --in-place]
-python -m engine.dl2 set-item save.sav 0 level=1234 seed=4321 amount=42 durability=99.5 \
-    --swap-id Token_Short [-o out.sav | --in-place]
-python -m engine.dl2 inspect vendor/dl2-save-editor/samples/ghost.sav --json --no-items  # Patch20 too
-python -m engine.dl2 garlic ...   # GarlicSaves client: login|jobs|job|decrypt|encrypt|derive|resign
+python -m engine.dl2 set-skill save.sav height_jump_skill 9 [-o out.sav | --in-place]
+python -m engine.dl2 set-item save.sav 0 level=2048 seed=777 amount=55 durability=90 \
+    --swap-id Token_Edit [-o out.sav | --in-place]
+python -m engine.dl2 app [--port 7283] [--no-browser]
+
+python -m engine.garlic_cli login | whoami | logout | jobs | job <id> --wait
+python -m engine.garlic_cli decrypt IMAGE.bin [--companion IMAGE.bin.bin] -o outdir
+python -m engine.garlic_cli encrypt param.sfo save.dat --account <16 hex> -o save.bin
+python -m engine.garlic_cli resign save.bin --account <16 hex> -o save.bin
+python -m engine.garlic_cli derive --client <32 hex> --server <32 hex> -o keys.bin
+# (the same commands work as: python -m engine.dl2 garlic ...)
 ```
 
-`ITEM` in `set-item` is a flat item index (0-based), `row:slot`, or an ID substring. Without
-`-o`/`--in-place` edits are written to `<name>.edited.sav`; `fix-crc` to `<name>.fixed.sav`.
-Exit codes: 0 OK, 1 CRC/verification problem, 3 invalid input or refused edit (typed message on
-stderr). The core never uses the network.
+`ITEM` is a flat item index, `row:slot`, or an ID substring. Without `-o`/`--in-place` edits are
+written to `<name>.edited.sav` and `fix-crc` to `<name>.fixed.sav`. Exit codes: 0 OK, 1
+CRC/verification problem, 3 invalid input or refused edit (typed message on stderr). The save core
+never uses the network.
 
-## Development and tests
+## What leaves this computer
+
+Pilgrim Garage has **no telemetry**. Network calls go only to `garlicsaves.com` and your PS5 on
+the local network:
+
+- **`https://garlicsaves.com`**
+  - Device sign-in (`POST /api/v1/device/code`, `POST /api/v1/device/token`): installation name
+    "Pilgrim Garage"; returns your worker key, installation ID and username. **Never a PSN
+    password, 2FA code or cookie.**
+  - Public stats `GET /api/v1/stats` (optional; no key, no personal data).
+  - `decrypt` job: encrypted PS5 save image + sealed-key `.bin` companion (`include_sce_sys`,
+    `platform=ps5`). Decryption runs on GarlicSaves worker consoles (paid Priority) or community
+    volunteer consoles (free queue).
+  - `ppr_derive` job: the console's 16-byte client/server values used to derive transfer keys.
+  - `encrypt`/`resign`/`createsave` jobs: decrypted save files / ZIP (including
+    `sce_sys/param.sfo`) and the save's **PSN account ID** (16 hex) for the same account.
+  - Job status polling, result download, recent jobs list, account check, job cancellation.
+- **Your PS5 on the local network**: UDP 1006 discovery, TCP 1004 control, TCP 1005 data.
+- **Nothing else**: no PSN login, no analytics, no ads, no update pings, no other destination.
+
+Secrets — `worker_key`, `job_token`, signed result URLs — are never printed to logs, CLI output or
+the UI (`describe_error` / `GarlicClient._sanitize` / `garlic.scrub_net` scrub them). The
+credential is stored in the OS keychain when available (`keyring` module, macOS Keychain, Linux
+Secret Service, Windows DPAPI) with a mode-600 private-file fallback. For development,
+`GARLICSAVES_WORKER_KEY` and `GARLICSAVES_INSTALLATION_ID` override storage;
+`GARLICSAVES_SERVER` and `PILGRIM_DATA` override the server and data folder.
+
+### What is stored where
+
+Data folder (Linux `~/.local/share/pilgrim-garage`, Windows `%APPDATA%\PilgrimGarage`, macOS
+`~/Library/Application Support/PilgrimGarage`; override `PILGRIM_DATA`):
+
+- `library/<session>/original/` — untouched encrypted originals + SHA-256 manifest (never
+  overwritten);
+- `library/<session>/lib/` — downloaded transfer library (metadata + savedata files);
+- `library/<session>/decrypted/` — decrypted files; `layout.json`, `session.json`;
+- `library/<session>/edited/` — edited save(s); `changes.json`;
+- `library/<session>/upload/` — prepared encrypted image, upload copy of the library, transfer log;
+- `library.json` — index of every save ever downloaded/opened, `consoles/` — pairing prefixes;
+- `config.json` (mode 600), `logs/app.log`, credential fallback file (mode 600) if no keychain.
+
+## Safety and save invariants
+
+- Never resize a record or the decompressed save; length invariant enforced in `serialize()`.
+- Recompute CRC-64 (poly `0xAD93D23594C935A9`, init/xorout all ones, reflected) for every
+  modified type-2 SGDS/SGDD segment before export. Type 1 segments have no CRC field.
+- Re-gzip deterministically (`mtime=0`) iff the input was gzipped; byte-identical output when
+  unchanged.
+- No invented offsets: unknown/unproven edits are refused with typed errors; open questions are in
+  `docs/open-questions.md`. The PS5 inner layout is discovered from the first real download
+  (`docs/dl2-ps5-layout.md`), not assumed.
+- The console transfer never overwrites: the user deletes the DL2 save on the PS5 before sending.
+
+## Troubleshooting (PS5 transport)
+
+- **PS5 not found (Connect / CE-112025-1)**: same home network (not guest/hotel Wi-Fi), firewall
+  allows TCP 1004-1005 and UDP 1006 on the local subnet, Windows Private profile with Network
+  discovery + File and printer sharing on, IPv6 enabled on the adapter. See
+  `docs/transfer-network.md` (from Save Garage).
+- **Pairing times out**: click Start pairing first, then open Data Transfer on the PS5 within 5
+  minutes; the message says whether the PS5 search reached this computer (UDP 1006 OK, check TCP
+  1004) or not (UDP 1006 blocked / AP isolation). Re-open Data Transfer or re-pair.
+- **"This transfer needs IPv6 on the local network"**: hardware-3 PS5s (Pro/Slim) ask for IPv6
+  data; enable IPv6 (link-local or automatic) on the PC adapter facing the console. Some Wi-Fi
+  networks block link-local IPv6; try Ethernet or a phone hotspot for pairing.
+- **PS5 shows a network error when picked**: the PS5 could not reach the data port 1005; check
+  client isolation, IPv6, firewall 1005.
+- **Send back never completes on 14.40**: known issue (Echo `0x92` stall, Save Garage #126); the
+  app detects firmware 14.40 and refuses send-back with a clear message. Download/edit still work.
+- **Game rejects the edited save**: follow the isolation order in `docs/ps5-roundtrip-log.md`
+  (CRC → gzip framing → encrypt input set → account ID → layout delta) and record results.
+- **`python -m engine.dl2app` opens no window**: open the printed `http://127.0.0.1:7283/` in your
+  browser.
+
+## Tests and CI
 
 ```bash
-uv venv .venv --python 3.12
-uv pip install --python .venv/bin/python pytest psutil cryptography
-.venv/bin/python -m pytest tests/test_dl2save.py -q
+.venv/bin/python -m pytest tests/test_dl2save.py tests/test_garlic.py tests/test_app.py tests/test_fuzz.py -q
+GARLICSAVES_LIVE_TEST=1 .venv/bin/python -m pytest tests/test_garlic.py::test_live_smoke_public_stats -q
+```
+
+- `tests/test_dl2save.py` — parser/editor/CRC/gzip/CLI on all three MIT sample saves (endgame
+  Patch18, ghost/christmas Patch20) including shorter-ID swaps and RTTI edits.
+- `tests/test_garlic.py` — mock GarlicSaves server: device auth (pending/denied/expired/429),
+  credential storage, all five operations, chunked upload, queue position, rate-limit Retry-After,
+  403 key_in_use → re-auth, secret scrubbing, live smoke skipped unless env-gated.
+- `tests/test_app.py` — app shell API: PC open/edit/undo/apply/export on Patch18 and Patch20,
+  untouched originals, library reload, guard errors.
+- `tests/test_fuzz.py` — random/truncated/mutated inputs never crash or hang.
+- CI (`.github/workflows/ci.yml`): lint/compile, all tests, and a PyInstaller Linux static build.
+
+Human checklist: `TESTING.md`.
+
+## Repository layout
+
+```
+engine/            Python engine: dl2app.py (local app server), dl2save.py (core), dl2rtti.py
+                   (typed RTTI parser), dl2garlic.py + garlic.py + credstore.py + garlic_cli.py,
+                   dl2.py (CLI), curlshim.py, winpath.py, garlicbackups.py
+ui/                DL2-themed local web UI (index.html, app.js, styles.css, i18n.js)
+vendor/poc/        PS5 Data Transfer implementation (from GarlicTransfer by earthonion, GPL-3.0)
+vendor/dl2-save-editor/  MIT parser reference + IDs + 3 sample saves (test fixtures)
+assets/            Pilgrim Garage icons (not GTA/Save Garage artwork)
+docs/              architecture, app-design, dl2-save-format, dl2-ps5-layout, open-questions,
+                   garlicsaves-api, ps5-roundtrip-log, transfer-network (Save Garage)
+scripts/           build_linux.sh, build_macos.sh, build_windows.bat, installer_windows.iss
+tests/             pytest suites (no hardware required)
+reference/         gitignored read-only upstream clones (not shipped)
 ```
 
 ## Licenses and credits
 
 Pilgrim Garage is distributed under **GNU GPL v3** with the additional terms in `NOTICE`, because
 it is derived from Save Garage (GPL-3.0 + NOTICE). `LICENSE`, `NOTICE` and `CREDITS.md` from the
-fork are kept intact; `NOTICE` carries an appended section for the DL2 additions.
+fork are kept intact; `NOTICE` carries appended sections for the DL2 additions. Modified Save
+Garage files are marked at the top ("Pilgrim Garage - modified from Save Garage").
 
 - **Save Garage** — Copyright (C) 2026 NotHGM, GPL-3.0 with additional terms in `NOTICE`.
   Reused and adapted: `engine/garlic.py` (GarlicSaves client), `engine/garlicbackups.py`,
-  `engine/curlshim.py`, `engine/winpath.py`, `engine/winfirewall.py`, `vendor/poc/` (PS5 Data
-  Transfer code from GarlicTransfer by earthonion, GPL-3.0), and the wizard/safety flow.
-  Modified files are marked at the top of each file with "Pilgrim Garage — modified from Save
-  Garage".
+  `engine/curlshim.py`, `engine/winpath.py`, `vendor/poc/` (PS5 Data Transfer code from
+  GarlicTransfer by earthonion, GPL-3.0), and the wizard/safety flow. The required attribution
+  line and "modified version" notice appear in this README and in the app footer/about page;
+  Pilgrim Garage uses its own name and logo.
 - **GarlicTransfer** by earthonion (GPL-3.0) — the PS5 Data Transfer protocol implementation in
-  `vendor/poc/`.
+  `vendor/poc/`; modifications (branding names) are listed in `vendor/README.md`.
 - **DL2_Save_Editor** by Marcel-TO and zCaazual (MIT) — the Rust save parser, ID lists and three
-  sample saves, vendored in `vendor/dl2-save-editor/`; the Python port in `engine/dl2save.py`
-  carries the MIT notice. Samples are used as test fixtures under their MIT license.
-- **Dying_Light_2_Checksum** by B-a-t-a-n-g — used as a read-only reference for understanding the
-  SGDS/SGDD CRC-64 scheme only; no code copied (the upstream has no license). The CRC-64 is
-  re-implemented in `engine/dl2save.py` from the published parameters.
+  sample saves, vendored in `vendor/dl2-save-editor/` with its MIT `LICENSE`; the Python port in
+  `engine/dl2save.py` carries the MIT notice. Samples are used as test fixtures under MIT.
+- **Dying_Light_2_Checksum** by B-a-t-a-n-g — read-only reference for the SGDS/SGDD CRC-64 scheme
+  only; no code copied (the upstream has no license). CRC-64 re-implemented from the parameters.
 - **SteffenL/file-format-docs** (`games/dying-light-2/GameSave.bt`, AGPL-3.0) — read-only
-  reference for the typed RTTI save layout (skills, inventory, progression buckets) used to
-  support older and newer Dying Light 2 patches; cloned under `reference/` (gitignored), **not**
-  vendored, and no template code copied. The Python parser in `engine/dl2rtti.py` was written
-  independently from the format facts and verified against the sample saves.
+  reference for the typed RTTI save layout used to support older and newer Dying Light 2 patches;
+  cloned under `reference/` (gitignored), **not** vendored, no template code copied. The Python
+  parser in `engine/dl2rtti.py` was written independently from the format facts and verified
+  against the sample saves.
 
 Dying Light 2 is a trademark of Techland. This project is not affiliated with or endorsed by
 Techland. No game files, keys, or other people's saves are included in this repository.
-
-
-## GarlicSaves client (Phase 2)
-
-`engine/garlic.py` (kept from Save Garage, title-agnostic) + `engine/dl2garlic.py` (high-level
-Pilgrim Garage client) + `engine/credstore.py` + `engine/garlic_cli.py`.
-
-```bash
-# device-code sign-in (once per computer); shows a code and https://garlicsaves.com link, never PSN
-python -m engine.garlic_cli login
-python -m engine.garlic_cli whoami
-python -m engine.garlic_cli jobs
-python -m engine.garlic_cli job <job_id> --wait
-python -m engine.garlic_cli decrypt IMAGE.bin [--companion IMAGE.bin.bin] -o outdir
-python -m engine.garlic_cli encrypt param.sfo save.dat --account 0123456789abcdef -o save.bin
-python -m engine.garlic_cli resign save.bin --account 0123456789abcdef -o save.bin
-python -m engine.garlic_cli derive --client <32 hex> --server <32 hex> -o keys.bin
-python -m engine.garlic_cli logout
-```
-
-The same commands are reachable as `python -m engine.dl2 garlic ...`.
-
-### What leaves this machine
-
-Pilgrim Garage has **no telemetry**. Network calls go only to `garlicsaves.com` and your PS5 on
-the local network:
-
-- **GarlicSaves (`https://garlicsaves.com`)**
-  - Device sign-in: installation name "Pilgrim Garage" (`POST /api/v1/device/code`), polling
-    `POST /api/v1/device/token`; receives your worker key, installation ID and username.
-  - Public stats `GET /api/v1/stats` (optional, no key, no personal data).
-  - `decrypt` job: the encrypted PS5 save image and its sealed-key `.bin` companion (plus the
-    job request itself: `include_sce_sys`, `platform=ps5`). Decryption runs on GarlicSaves
-    worker consoles (paid Priority) or community volunteer consoles (free queue).
-  - `ppr_derive` job: the console's 16-byte client and server values (hex) used to derive
-    transfer keys for pairing / send-back.
-  - `encrypt` / `resign` / `createsave` jobs: the decrypted save files / ZIP (including
-    `sce_sys/param.sfo`) and the save's **PSN account ID** (16 hex) so the image is re-encrypted
-    for the same account.
-  - Job status polling, result download, recent jobs list, account check, and job cancellation
-    (`X-Worker-Key` + `X-Installation-Id` headers).
-- **Your PS5 on the local network**: UDP 1006 discovery, TCP 1004 control, TCP 1005 data.
-- **Nothing else**: no PSN login is ever performed (no PSN password, 2FA code or cookie is asked
-  for, handled or stored); the PSN account ID is read from the save image; no analytics, ads,
-  update pings or other destinations.
-
-Secrets — `worker_key`, `job_token`, signed result URLs — are never printed to logs, the CLI or
-the UI (`describe_error` and `GarlicClient._sanitize` scrub them). The credential is stored in
-the OS keychain (keyring / macOS Keychain / Linux Secret Service / Windows DPAPI) with a private
-mode-600 file fallback; for development `GARLICSAVES_WORKER_KEY` and
-`GARLICSAVES_INSTALLATION_ID` override storage. Set `GARLICSAVES_SERVER` to point the client at
-another compatible server.
-
-### Mock tests and live smoke
-
-```bash
-.venv/bin/python -m pytest tests/test_garlic.py -q          # local mock server, no network
-GARLICSAVES_LIVE_TEST=1 .venv/bin/python -m pytest tests/test_garlic.py::test_live_smoke_public_stats -q
-```
-
-The live test is skipped unless `GARLICSAVES_LIVE_TEST=1`; it only reads public stats (no key,
-no job, no save upload).

@@ -13,11 +13,11 @@ ORACLE_WAIT = 30          # seconds the oracle has for one set of keys, unless D
 
 
 class KeysAbandoned(TimeoutError):
-    """The PS5 closed its connection while its transfer keys were still being worked out (Save Garage, GitHub #253)."""
+    """The PS5 closed its connection while its transfer keys were still being worked out (Pilgrim Garage, GitHub #253)."""
 
 
 def oracle_wait():
-    """Seconds to wait for the oracle's keys: DT_ORACLE_WAIT (Save Garage sets it while it waits in GarlicSaves'
+    """Seconds to wait for the oracle's keys: DT_ORACLE_WAIT (Pilgrim Garage sets it while it waits in GarlicSaves'
     queue), at least ORACLE_WAIT, at most a day."""
     try:
         v = float(os.environ.get("DT_ORACLE_WAIT") or ORACLE_WAIT)
@@ -48,7 +48,7 @@ def recv_keys(sock, deadline, peer=None, listener=None, spare=None):
     """The oracle's 40 bytes by `deadline` (a time.monotonic() value). With `peer` (the PS5's connection), a PS5 that
     closes its connection meanwhile ends the wait at once (KeysAbandoned): its keys could no longer be used. With
     `listener` (where the PS5 connects), a newer connection waiting there ends it too from `spare` (a time.monotonic()
-    value) on: the PS5 has started over without closing this one (Save Garage, GitHub #595)."""
+    value) on: the PS5 has started over without closing this one (Pilgrim Garage, GitHub #595)."""
     out = bytearray()
     watch = peer is not None
     while len(out) < 40:
@@ -71,7 +71,7 @@ def recv_keys(sock, deadline, peer=None, listener=None, spare=None):
 
 
 def derive_with_oracle(host, port, client_value, server_value, peer=None, listener=None):
-    """The four session values for one handshake from the key oracle. Save Garage (GitHub #253): the oracle gets
+    """The four session values for one handshake from the key oracle. Pilgrim Garage (GitHub #253): the oracle gets
     oracle_wait() seconds in all (30 unless DT_ORACLE_WAIT says more), and with `peer`, the wait ends as soon as the PS5
     closes that connection. With `listener` (GitHub #595), it ends after ORACLE_WAIT seconds, as it always did, when the
     PS5 has connected there again."""

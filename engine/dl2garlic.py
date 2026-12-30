@@ -197,6 +197,16 @@ class GarlicClient:
             if operation == 'createsave':
                 return None, None, None
             raise GarlicClientError('%s needs at least one file' % operation)
+        if len(paths) == 1 and paths[0].is_dir():
+            # zip a directory tree preserving relative paths (e.g. decrypted workspace with sce_sys/param.sfo)
+            src_dir = paths[0]
+            tmp = Path(tempfile.mkdtemp(prefix='pilgrim-job-'))
+            zpath = tmp / 'files.zip'
+            with zipfile.ZipFile(zpath, 'w', zipfile.ZIP_DEFLATED) as zf:
+                for f in sorted(src_dir.rglob('*')):
+                    if f.is_file() and not f.is_symlink():
+                        zf.write(f, arcname=f.relative_to(src_dir).as_posix())
+            return zpath, 'files.zip', tmp
         for p in paths:
             if not p.is_file():
                 raise GarlicClientError('file not found: %s' % p.name)

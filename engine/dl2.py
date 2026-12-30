@@ -206,6 +206,11 @@ def build_parser() -> argparse.ArgumentParser:
     pg = sub.add_parser('garlic', help='GarlicSaves client: login|jobs|job|decrypt|encrypt|derive|resign')
     pg.add_argument('garlic_args', nargs=argparse.REMAINDER)
     pg.set_defaults(fn=None)
+
+    # Local desktop app (web UI + PS5 / PC flows)
+    pa = sub.add_parser('app', help='start the Pilgrim Garage app (local web UI)')
+    pa.add_argument('app_args', nargs=argparse.REMAINDER)
+    pa.set_defaults(fn=None)
     return p
 
 
@@ -218,6 +223,9 @@ def main(argv=None) -> int:
             print('GarlicSaves CLI unavailable: %s' % e, file=sys.stderr)
             return 2
         return garlic_cli.main(args.garlic_args or ['--help'])
+    if args.command == 'app':
+        from . import dl2app
+        return dl2app.main(args.app_args or [])
     try:
         return args.fn(args)
     except ItemIdTooLongError as e:

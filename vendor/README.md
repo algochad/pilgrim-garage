@@ -66,3 +66,14 @@ Changes made for Save Garage:
   up to that long in all; without it, it ends with the same error as before.
 - Modules this app doesn't use (`dt_export_zip.py`, `dt_ftp_server.py`, `dt_save_editor.py`) and the `local_worker`
   and `ncdt_oracle` folders for jailbroken consoles are not included.
+
+
+## Pilgrim Garage changes (modified version of the above)
+
+- `dt_pair.py`: pairing source name changed to `Pilgrim Garage Pairing` and all user-facing
+  strings now say "Pilgrim Garage" (the PS5 shows this name in Data Transfer).
+- `dt_source.py`: default transfer source host name is `Pilgrim Garage`; user-facing log/status
+  strings say "Pilgrim Garage".
+- `dt_backend.py`, `dt_download.py`, `dt_metadata.py`, `dt_resign.py`, `dt_ppr_*`: user-facing
+  messages name Pilgrim Garage; no protocol behaviour changed.
+- No jailbroken-console helper modules are used or present (same as Save Garage).

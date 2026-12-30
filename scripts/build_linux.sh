@@ -1,22 +1,28 @@
-#!/bin/bash
-# Builds build_out/dist/SaveGarage (a folder with the SaveGarage executable) and SaveGarage-linux.tar.gz.
+#!/usr/bin/env bash
+# Build Pilgrim Garage for Linux (PyInstaller one-folder + tar.gz). Run from anywhere.
 set -euo pipefail
-cd "$(dirname "$0")/.."
-ROOT="$PWD"
-PY="${PYTHON:-python3}"
-[ -x .venv/bin/python ] || "$PY" -m venv .venv
-.venv/bin/pip install -q -r requirements.txt pyinstaller
-
-.venv/bin/python -m PyInstaller "$ROOT/engine/main.py" --name SaveGarage --onedir --noconfirm --clean \
-  --distpath build_out/dist --workpath build_out/work --specpath build_out \
-  --paths "$ROOT/engine" \
-  --add-data "$ROOT/vendor:vendor" --add-data "$ROOT/ui:ui" --add-data "$ROOT/engine/workers:engine/workers" --add-data "$ROOT/engine/bodysliders.json:." --add-data "$ROOT/engine/npcclothes.json:." \
-  --add-data "$ROOT/LICENSE:." --add-data "$ROOT/NOTICE:." --add-data "$ROOT/CREDITS.md:." --add-data "$ROOT/README.md:." \
-  --hidden-import app --hidden-import money --hidden-import garlic --hidden-import savedit --hidden-import statnames \
-  --hidden-import bootstrap --hidden-import updater --hidden-import ed25519 --hidden-import tarfile --hidden-import secrets \
-  --hidden-import sqlite3 --hidden-import ipaddress --hidden-import select --hidden-import uuid --hidden-import hashlib \
-  --hidden-import tempfile --hidden-import argparse --hidden-import contextlib --hidden-import stat --hidden-import zipfile \
-  --hidden-import runpy --hidden-import urllib.parse \
-  --collect-all cryptography --collect-all psutil
-tar -C build_out/dist -czf build_out/dist/SaveGarage-linux.tar.gz SaveGarage
-echo "Built build_out/dist/SaveGarage"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+if [ -z "${PYTHON:-}" ] && [ -x "$ROOT/.venv/bin/python" ]; then PY="$ROOT/.venv/bin/python"; else PY="${PYTHON:-python3}"; fi
+"$PY" -m PyInstaller --noconfirm --clean --name PilgrimGarage --onedir \
+  --icon assets/icon.png \
+  --add-data "ui:ui" \
+  --add-data "vendor/poc:vendor/poc" \
+  --add-data "vendor/dl2-save-editor/IDs:vendor/dl2-save-editor/IDs" \
+  --add-data "vendor/dl2-save-editor/samples:vendor/dl2-save-editor/samples" \
+  --add-data "docs:docs" \
+  --add-data "LICENSE:." --add-data "NOTICE:." --add-data "CREDITS.md:." \
+  pilgrim_garage.py
+cp README.md TESTING.md NOTICE CREDITS.md dist/PilgrimGarage/ 2>/dev/null || true
+cat > dist/PilgrimGarage/pilgrim-garage.desktop <<'DESK'
+[Desktop Entry]
+Type=Application
+Name=Pilgrim Garage
+Comment=Dying Light 2 save editor for retail PS5 and PC
+Exec=PilgrimGarage
+Icon=icon
+Terminal=false
+Categories=Game;Utility;
+DESK
+tar -C dist -czf dist/PilgrimGarage-linux-x64.tar.gz PilgrimGarage
+echo "Built dist/PilgrimGarage and dist/PilgrimGarage-linux-x64.tar.gz"

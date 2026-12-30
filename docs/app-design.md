@@ -207,3 +207,22 @@ read-only.
   re-gzips (mtime=0) (`docs/dl2-save-format.md` §6). Export never writes over the input path
   without explicit confirmation.
 - No network calls in this mode.
+
+
+## 6. Implementation update
+
+- The i18n table is `ui/i18n.js` (single English table used by `ui/app.js`); server status text is
+  built in `engine/dl2app.py`.
+- Data folder layout now implemented: `<data>/library/<session>/{original,lib,decrypted,edited,
+  upload}/`, `<session>/layout.json`, `<session>/session.json`, `<session>/changes.json`,
+  `<data>/library.json`, `<data>/consoles/<hostId>/pairing-<firmware>.bin`, `<data>/config.json`,
+  `<data>/logs/app.log`, credential in keychain or `<data>/credential.json` (mode 600 fallback).
+- PC mode drop-zone sends the file bytes to `POST /api/pc/open?name=…`; the original is kept in
+  `<session>/original/<name>` and exporting uses `GET /api/save/download` (attachment).
+- PS5 Download stores originals before decrypting, logs decrypt attempts, writes `layout.json`
+  from `inspect_decrypted` (param.sfo + progress candidates), and opens the best parsed candidate
+  in Edit. Send back requires Prepare (GarlicSaves encrypt) and the delete-confirmation checkbox;
+  "Put the originals back" sends the untouched original image without encrypting. Firmware 14.40
+  is refused for prepare/send.
+- Hardware verification pending; see `docs/dl2-ps5-layout.md`, `docs/ps5-roundtrip-log.md`,
+  `TESTING.md`.

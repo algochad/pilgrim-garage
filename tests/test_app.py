@@ -1,0 +1,226 @@
+"""Phase 3/5 app-shell API tests using the local HTTP server (PC mode + guards; no PS5 needed)."""
+from __future__ import annotations
+
+import json
+import sys
+import threading
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from engine import dl2app, dl2save  # noqa: E402
+
+ENDGAME = ROOT / 'vendor' / 'dl2-save-editor' / 'samples' / 'endgame.sav'
+GHOST = ROOT / 'vendor' / 'dl2-save-editor' / 'samples' / 'ghost.sav'
+
+
+@pytest.fixture()
+def app(tmp_path):
+    httpd = dl2app.make_server('127.0.0.1', 0, tmp_path / 'data')
+    port = httpd.server_address[1]
+    t = threading.Thread(target=httpd.serve_forever, daemon=True)
+    t.start()
+    base = 'http://127.0.0.1:%d' % port
+    try:
+        yield base, tmp_path / 'data'
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        # clear module state for the next test
+        dl2app.OPEN['session'] = None
+        dl2app.OPEN['save'] = None
+        dl2app.CLIENT['c'] = None
+        dl2app.RELAY['r'] = None
+
+
+def get(base, path):
+    with urllib.request.urlopen(base + path, timeout=30) as r:
+        return r.status, r.headers, r.read()
+
+
+def post_json(base, path, obj=None):
+    data = json.dumps(obj if obj is not None else {}).encode()
+    req = urllib.request.Request(base + path, data=data, headers={'Content-Type': 'application/json'}, method='POST')
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+def post_bytes(base, path, data):
+    req = urllib.request.Request(base + path, data=data, headers={'Content-Type': 'application/octet-stream'}, method='POST')
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+def test_index_state_and_safety(app):
+    base, data = app
+    st, hdr, body = get(base, '/')
+    assert st == 200 and b'PILGRIM' in body
+    st, hdr, js = get(base, '/ui/i18n.js')
+    assert st == 200 and b'riskNotice' in js
+    st, hdr, js = get(base, '/ui/app.js')
+    assert st == 200 and b'api/save/skill' in js
+    st, hdr, raw = get(base, '/api/state')
+    state = json.loads(raw)
+    assert state['appName'] == 'Pilgrim Garage' and state['version']
+    assert state['signedIn'] is False
+    assert state['stage'] == 'idle'
+    assert any('garlicsaves.com' in x['dest'] for x in state['whatLeaves'])
+    assert 'Nothing else' in [x['dest'] for x in state['whatLeaves']]
+    assert 'Based on Save Garage by NotHGM (https://github.com/NotHGM/save-garage)' in state['credits']
+    assert 'not the official one' in state['credits']
+    st, hdr, raw = get(base, '/api/safety')
+    safety = json.loads(raw)
+    assert safety['whatLeaves'] and 'License' not in json.dumps(safety)
+
+
+def test_pc_open_edit_apply_export(app):
+    base, data = app
+    raw = ENDGAME.read_bytes()
+    st, res = post_bytes(base, '/api/pc/open?name=endgame.sav', raw)
+    assert st == 200, res
+    meta = res['open']
+    assert meta['source'] == 'pc' and meta['version'] == 'EVersion::Patch18_v112'
+    assert meta['parser'] == 'rtti' and meta['crcOk'] is True
+    assert meta['items'] == 457
+
+    st, _hdr, js = get(base, '/api/state')
+    state = json.loads(js)
+    assert len(state['library']) == 1
+    sid = state['library'][0]['id']
+    assert sid.startswith('pc-')
+    orig = data / 'library' / sid / 'original' / 'endgame.sav'
+    assert orig.read_bytes() == raw          # untouched original kept
+
+    st, _h, ss = get(base, '/api/save/state')
+    assert st == 200
+    save = json.loads(ss)['save']
+    assert len(save['rows']) == 9
+    item = save['rows'][0]['items'][0]
+    ref = [0, 0]
+    idx = item['index']
+    name = item['name']
+
+    # edit skill, item fields, swap ID
+    st, ss = post_json(base, '/api/save/skill', {'kind': 'base', 'name': 'height_jump', 'value': 123})
+    assert st == 200, ss
+    st_sk = json.loads(get(base, '/api/save/state')[2])['save']['baseSkills']
+    assert next(sk for sk in st_sk if sk['name'] == 'height_jump')['value'] == 123
+    st, ss = post_json(base, '/api/save/item', {'ref': ref, 'field': 'level', 'value': 2048})
+    assert st == 200, ss
+    st, ss = post_json(base, '/api/save/item', {'ref': ref, 'field': 'seed', 'value': 777})
+    assert st == 200, ss
+    st, ss = post_json(base, '/api/save/item', {'ref': ref, 'field': 'amount', 'value': 55})
+    assert st == 200, ss
+    st, ss = post_json(base, '/api/save/item', {'ref': ref, 'field': 'durability', 'value': 90.0})
+    assert st == 200, ss
+    # undo one field, then redo it
+    st, ss = post_json(base, '/api/save/undo', {})
+    assert st == 200 and len(ss['save']['changes']) == 4
+    st, ss = post_json(base, '/api/save/item', {'ref': ref, 'field': 'durability', 'value': 90.0})
+    assert st == 200
+    new_id = 'Token_Api' if item['nameCapacity'] >= len('Token_Api') else 'T_1'
+    st, ss = post_json(base, '/api/save/item', {'ref': ref, 'field': 'id', 'value': new_id})
+    assert st == 200, ss
+    assert ss['open']['modified'] is True
+
+    # apply (writes edited file) and export via download
+    st, ss = post_json(base, '/api/save/apply', {})
+    assert st == 200, ss
+    assert ss['send']['stage'] == 'applied'
+    edited_path = data / 'library' / sid / 'edited' / 'endgame.sav'
+    assert edited_path.is_file() and len(edited_path.read_bytes()) == len(raw)
+    st, hdr, out = get(base, '/api/save/download')
+    assert st == 200 and 'attachment' in hdr.get('Content-Disposition', '')
+    assert len(out) == len(raw)
+    s2 = dl2save.loadSave(out)
+    assert s2.parser == 'rtti' and s2.verify() == []
+    assert s2.find_skill('height_jump').value == 123
+    found = [i for i in s2.items if i.index == idx]
+    assert len(found) == 1
+    it = found[0]
+    assert it.name == new_id
+    assert (it.chunk.level, it.chunk.seed, it.chunk.amount) == (2048, 777, 55)
+    assert it.chunk.durability == pytest.approx(90.0, rel=1e-6)
+    assert orig.read_bytes() == raw          # still untouched
+    # library entry updated
+    state = json.loads(get(base, '/api/state')[2])
+    entry = state['library'][0]
+    assert entry['edited'] is True and entry['changes']
+
+
+def test_pc_open_patch20_latest_save(app):
+    base, data = app
+    raw = GHOST.read_bytes()
+    st, res = post_bytes(base, '/api/pc/open?name=ghost.sav', raw)
+    assert st == 200, res
+    meta = res['open']
+    assert meta['version'] == 'EVersion::Patch20_v116' and meta['parser'] == 'rtti'
+    assert meta['items'] == 1146
+    assert {b['name'] for b in meta['buckets']} >= {'LegendPoints'}
+    st, ss = post_json(base, '/api/save/skill', {'kind': 'base', 'name': 'height_jump', 'value': 5})
+    assert st == 200, ss
+    st, ss = post_json(base, '/api/save/apply', {})
+    assert st == 200
+    out = get(base, '/api/save/download')[2]
+    s2 = dl2save.loadSave(out)
+    assert s2.find_skill('height_jump').value == 5 and s2.verify() == []
+
+
+def test_invalid_pc_input_and_guards(app):
+    base, data = app
+    st, res = post_bytes(base, '/api/pc/open?name=junk.sav', b'this is not a save')
+    assert st == 400 and res['error'] == 'invalid_save'
+    state = json.loads(get(base, '/api/state')[2])
+    assert state['library'] == []
+    assert not (data / 'library.json').exists() or json.loads((data / 'library.json').read_text()) == []
+
+    # send guards
+    st, res = post_json(base, '/api/send/start', {})
+    assert st == 400 and res['error'] == 'delete_not_confirmed'
+    st, res = post_json(base, '/api/send/start', {'deleteConfirmed': True})
+    assert st == 400
+    st, res = post_json(base, '/api/send/prepare', {})
+    assert st == 400 and res['error'] == 'no_open_save'
+    st, res = post_json(base, '/api/library/restore', {'id': 'nope'})
+    assert st == 400 and res['error'] == 'not_found'
+    st, res = post_json(base, '/api/save/skill', {'kind': 'base', 'name': 'height_jump', 'value': 1})
+    assert st == 400 and res['error'] == 'no_open_save'
+
+
+def test_pc_session_restore_from_library(app):
+    base, data = app
+    raw = ENDGAME.read_bytes()
+    post_bytes(base, '/api/pc/open?name=endgame.sav', raw)
+    # simulate closing the editor and loading the library entry again
+    dl2app.OPEN['session'] = None
+    dl2app.OPEN['save'] = None
+    st, _hdr, state = get(base, '/api/state')
+    state = json.loads(state)
+    sid = state['library'][0]['id']
+    st, js = post_json(base, '/api/library/load', {'id': sid})
+    assert st == 200, js
+    assert js['open']['items'] == 457 and js['open']['version'] == 'EVersion::Patch18_v112'
+    # restore on a PC entry must be refused
+    st, res = post_json(base, '/api/library/restore', {'id': sid})
+    assert st == 400 and res['error'] == 'bad_request'
+
+
+def test_firmware_detection_and_bad_send_version():
+    assert dl2app.firmware_display('14230000') == '14.23'
+    assert dl2app.firmware_display('14400000') == '14.40'
+    assert dl2app.firmware_bad('14400000') is True
+    assert dl2app.firmware_bad('14230000') is False
+    assert dl2app.firmware_bad('') is False
+    assert dl2app.DL2_TITLES['PPSA02261'] == 'NA' and set(dl2app.DL2_TITLES) == {
+        'PPSA02261', 'PPSA02262', 'PPSA04124', 'PPSA04197'}

@@ -1,224 +1,72 @@
-// Save Garage - Copyright (C) 2026 NotHGM - GNU GPL v3 with the additional terms in NOTICE; see LICENSE.
-'use strict';
-// Save Garage translations. The page is written in English; this swaps the text people read for the chosen language,
-// as it appears (the page re-renders often), sentence by sentence where a whole text has no translation. Game names
-// (missions, vehicles, places, stats) stay as the game writes them. Translations live in i18n/<code>.json as
-// {"English text": "translation"}; numbers in a text are {0}, {1}, ... in both.
-(() => {
-  const LANGS = [['en', 'English'], ['de', 'Deutsch'], ['nl', 'Nederlands'], ['fr', 'Français'], ['es', 'Español'],
-    ['pt-BR', 'Português (Brasil)'], ['it', 'Italiano'], ['pl', 'Polski'], ['ru', 'Русский'], ['ar', 'العربية'],
-    ['ja', '日本語'], ['ko', '한국어'], ['zh-CN', '中文（简体）'], ['zh-TW', '繁體中文'], ['tr', 'Türkçe'], ['vi', 'Tiếng Việt'], ['hu', 'Magyar']];
-  const RTL = new Set(['ar']);
-  const NO_SPACE = new Set(['ja', 'zh-CN', 'zh-TW']);  // sentences are joined without a space
-  const KEY = 'save-garage-language';
-  // parts of the page that hold names from the game or the save, never translated
-  const SKIP = 'script, style, input, textarea, select, option, [data-no-i18n], .weapons, #allrows, .crumbs, .review, .ck td.key small, .means, #version';
-  // the same for attributes, except that a text box's placeholder and aria-label are the page's own words (its value never is)
-  const SKIP_ATTRS = SKIP.replace('input, textarea, ', '');
-  const ATTRS = ['placeholder', 'aria-label', 'title', 'alt'];
-  // No lookbehind here (nor in any script the page loads at start): Safari, and the macOS app's window, before WebKit
-  // 16.4 (macOS 11 and 12 without the Safari updates) refuse a whole file over one regular expression with it, and the
-  // page stays empty (1.56.0 Mac app, Discord, 10 Dec 2026). These two check the character before by hand instead.
-  // numbers, not the 5 in PS5: a number right after a letter, a digit or a dot isn't one
-  const NUM = /[-+]?\$?\d(?:[\d,]*\d)?(?:\.\d+)?%?(?![A-Za-z0-9])/g;
-  const NUM_AFTER = /[A-Za-z0-9.]/;
-  function numbersOut(t) {                             // each number in t as \u0000
-    let out = '', at = 0, m;
-    NUM.lastIndex = 0;
-    while ((m = NUM.exec(t))) {
-      if (m.index > 0 && NUM_AFTER.test(t[m.index - 1])) { NUM.lastIndex = m.index + 1; continue; }   // try from the next character
-      out += t.slice(at, m.index) + '\u0000';
-      at = NUM.lastIndex;
-    }
-    return out + t.slice(at);
-  }
-  // sentences: t split at the spaces after . ! ? … or : where a capital, a digit, a quote, $, ( or ¡ ¿ follows
-  const SPLIT = /\s+(?=[A-Z0-9"“'‘$(¡¿])/g;
-  function sentences(t) {
-    const out = [];
-    let at = 0, m;
-    SPLIT.lastIndex = 0;
-    while ((m = SPLIT.exec(t))) {
-      if (m.index > 0 && '.!?…:'.includes(t[m.index - 1])) { out.push(t.slice(at, m.index)); at = SPLIT.lastIndex; }
-    }
-    out.push(t.slice(at));
-    return out;
-  }
-
-  const norm = s => String(s).replace(/\s+/g, ' ').trim();
-  // a text's translation key: numbers become {0}, {1}, ...
-  function templateOf(s) {
-    let k = 0;
-    const t = norm(s).split(/(\{\d+\})/).map(p => /^\{\d+\}$/.test(p) ? '\u0000' : numbersOut(p)).join('');
-    return t.replace(/\u0000/g, () => `{${k++}}`);
-  }
-  // the units a text is translated in: the whole text, and each sentence of it
-  function units(s) {
-    const t = norm(s);
-    if (!/[A-Za-z]{2}/.test(t)) return [];
-    const parts = sentences(t).filter(p => /[A-Za-z]{2}/.test(p));
-    const out = new Set([renumber(templateOf(t))]);
-    if (parts.length > 1) for (const p of parts) out.add(renumber(templateOf(p)));
-    return [...out];
-  }
-  // placeholders numbered in order of appearance
-  function renumber(t) { let k = 0; const map = {}; return t.replace(/\{(\d+)\}/g, (_, d) => `{${map[d] ??= k++}}`); }
-
-  let lang = 'en', exact = new Map(), tpls = [];
-  // 1.60.0 (uilag-160): one()'s answers, kept until the language changes. A text with no exact translation (a garment's
-  // name, a number, a sentence that is only translated in parts) was tried against every template, over 1,300 regular
-  // expressions, each time it was drawn again, and the page draws the same texts again on every click and keystroke
-  const seenOne = new Map();
-  const SEEN_MAX = 50000;
-  function compile(dict) {
-    exact = new Map(); tpls = []; seenOne.clear();
-    for (const [src, dst] of Object.entries(dict || {})) {
-      if (!dst) continue;
-      if (!/\{\d+\}/.test(src)) { exact.set(src, dst); continue; }
-      const letters = src.replace(/\{\d+\}/g, '').replace(/[^A-Za-z]/g, '').length;
-      const ph = letters < 8 ? '([-+]?\\$?\\d[\\d,]*(?:\\.\\d+)?%?)' : '((?:(?![.!?…:]\\s+[A-Z0-9"“\'‘$(¡¿]).)+?)';
-      const order = [];
-      const re = '^' + src.split(/(\{\d+\})/).map(p => { const m = /^\{(\d+)\}$/.exec(p); if (m) { order.push(+m[1]); return ph; } return p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('') + '$';
-      tpls.push({re: new RegExp(re), order, dst, weight: letters});
-    }
-    tpls.sort((a, b) => b.weight - a.weight);
-  }
-  function one(t) {
-    if (exact.has(t)) return exact.get(t);
-    if (seenOne.has(t)) return seenOne.get(t);
-    const out = oneScan(t);
-    if (seenOne.size >= SEEN_MAX) seenOne.clear();
-    seenOne.set(t, out);
-    return out;
-  }
-  function oneScan(t) {
-    for (const p of tpls) {
-      const m = p.re.exec(t);
-      if (!m) continue;
-      const val = {};
-      p.order.forEach((idx, i) => { val[idx] = exact.get(m[i + 1]) ?? m[i + 1]; });   // a piece that is a text of its own (a menu path) is translated too
-      return p.dst.replace(/\{(\d+)\}/g, (_, d) => val[d] ?? '');
-    }
-    return null;
-  }
-  // the translation of a text, or null to leave it in English
-  function tr(s) {
-    const t = norm(s);
-    if (!t || lang === 'en') return null;
-    const whole = one(t);
-    if (whole != null) return whole;
-    const parts = sentences(t);
-    if (parts.length < 2) return null;
-    let any = false;
-    const out = parts.map(p => { const x = one(p); if (x != null) any = true; return x ?? p; });
-    return any ? out.join(NO_SPACE.has(lang) ? '' : ' ') : null;
-  }
-
-  // ------------------------------------------------------------ applying it to the page
-  const seen = new WeakMap();                          // text node -> {en, out}
-  const seenAttr = new WeakMap();                      // element -> {attr: {en, out}}
-  const skipped = el => !!(el && el.closest && el.closest(SKIP));
-  const skippedAttrs = el => !!(el && el.closest && el.closest(SKIP_ATTRS));
-  const FIELDS = 'input[placeholder], input[aria-label], textarea[placeholder], textarea[aria-label]';
-  function doText(node) {
-    const rec = seen.get(node);
-    let en = node.data;
-    if (rec && node.data === rec.out) en = rec.en;     // our own earlier write
-    const lead = en.match(/^\s*/)[0], trail = en.match(/\s*$/)[0];
-    const x = tr(en);
-    const out = x == null ? en : lead + x + trail;
-    seen.set(node, {en, out});
-    if (node.data !== out) node.data = out;
-  }
-  function doAttrs(el) {
-    let rec = seenAttr.get(el);
-    for (const a of ATTRS) {
-      if (!el.hasAttribute(a)) continue;
-      const cur = el.getAttribute(a);
-      rec ??= {};
-      const r = rec[a];
-      const en = r && cur === r.out ? r.en : cur;
-      const x = tr(en), out = x == null ? en : x;
-      rec[a] = {en, out};
-      if (cur !== out) el.setAttribute(a, out);
-    }
-    if (rec) seenAttr.set(el, rec);
-  }
-  function walk(root) {
-    if (!root) return;
-    if (root.nodeType === 3) { if (!skipped(root.parentElement)) doText(root); return; }
-    if (root.nodeType !== 1) return;
-    if (root.querySelectorAll) {                       // text boxes, which the walk below leaves out: their placeholder and aria-label
-      for (const el of [root, ...root.querySelectorAll(FIELDS)]) if (el.matches?.(FIELDS) && !skippedAttrs(el)) doAttrs(el);
-    }
-    if (skipped(root)) return;
-    doAttrs(root);
-    const w = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
-      acceptNode: n => n.nodeType === 1 ? (skipped(n) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) : NodeFilter.FILTER_ACCEPT});
-    for (let n = w.nextNode(); n; n = w.nextNode()) { if (n.nodeType === 3) { if (/\S/.test(n.data)) doText(n); } else doAttrs(n); }
-  }
-  let busy = false;
-  const obs = new MutationObserver(list => {
-    if (busy) return;
-    busy = true;
-    try {
-      for (const m of list) {
-        if (m.type === 'characterData') { if (!skipped(m.target.parentElement)) doText(m.target); }
-        else if (m.type === 'attributes') { if (!skippedAttrs(m.target)) doAttrs(m.target); }
-        else for (const n of m.addedNodes) walk(n);
-      }
-    } finally { obs.takeRecords(); busy = false; }
-  });
-
-  async function setLang(code, save) {
-    if (!LANGS.some(([c]) => c === code)) code = 'en';
-    let dict = {};
-    if (code !== 'en') {
-      try { dict = await (await fetch(`i18n/${code}.json`, {cache: 'no-cache'})).json(); } catch { code = 'en'; }
-    }
-    lang = code; compile(dict);
-    if (save) try { localStorage.setItem(KEY, code); } catch { /* private mode */ }
-    document.documentElement.lang = code;
-    document.documentElement.dir = RTL.has(code) ? 'rtl' : 'ltr';
-    const sel = document.getElementById('lang');
-    if (sel && sel.value !== code) sel.value = code;
-    busy = true; try { walk(document.body); document.title = 'Save Garage'; } finally { obs.takeRecords(); busy = false; }
-  }
-
-  function start() {
-    const sel = document.getElementById('lang');
-    if (sel) {
-      sel.innerHTML = LANGS.map(([c, n]) => `<option value="${c}" lang="${c}">${n}</option>`).join('');
-      sel.addEventListener('change', () => setLang(sel.value, true));
-    }
-    let saved = 'en';
-    try { saved = localStorage.getItem(KEY) || 'en'; } catch { /* private mode */ }
-    obs.observe(document.body, {subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS});
-    setLang(saved, false);
-  }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
-
-  // used by the build script that collects the English text to translate
-  window.SGI18N = {units, templateOf, renumber, tr, setLang, LANGS,
-    // texts on the page left in English (for the coverage check)
-    untranslated() {
-      const out = new Set();
-      const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {acceptNode: n => skipped(n.parentElement) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT});
-      for (let n = w.nextNode(); n; n = w.nextNode()) {
-        const r = seen.get(n);
-        if (r && r.out === r.en && /[A-Za-z]{3}/.test(r.en)) out.add(norm(r.en));
-      }
-      return [...out];
+// Pilgrim Garage — English strings in one table.
+window.I18N = {
+  en: {
+    appName: 'PILGRIM GARAGE',
+    tagline: 'Dying Light 2 save editor for retail PS5 and PC',
+    modifiedNotice: 'Modified version of Save Garage — not the official Save Garage.',
+    riskNotice: 'Edited saves may be flagged in online or co-op play. Keep edited saves offline / single-player. There is no ban guarantee. Back up your saves.',
+    nav: { connect: '1 · Connect', signin: '2 · Sign in', pair: '3 · Pair', download: '4 · Download', edit: '5 · Edit', send: '6 · Send back', library: 'Saved Saves', safety: 'Safety / About' },
+    common: { search: 'Search for PS5', working: 'Working…', cancel: 'Cancel', refresh: 'Refresh', openFolder: 'Open folder', edit: 'Edit', putBack: 'Put the originals back', apply: 'Apply', undo: 'Undo last change', save: 'Save edits', export: 'Export edited .sav', reset: 'Discard changes', fixCrc: 'Fix CRCs', choose: 'Choose', close: 'Close' },
+    connect: {
+      title: 'Connect to your PS5',
+      help: 'Make sure your PS5 and this computer are on the same home network (not guest Wi-Fi) and that the PS5 is on the home screen. We search for it on your local network only.',
+      empty: 'No PS5 found yet. Check: same network, Private network profile, firewall allows TCP 1004-1005 and UDP 1006, IPv6 enabled on the adapter.',
+      found: 'Console', firmware: 'System software', paired: 'Paired', unpaired: 'Not paired', select: 'Select',
+      unknownFw: 'Unknown firmware',
+      pcTitle: 'Or open a PC .sav file (offline)',
+      pcHelp: 'Drop a Dying Light 2 .sav here, or choose a file. PC editing needs no network.',
+      pickPc: 'Choose .sav file'
     },
-    collect() {
-      const out = new Set();
-      const add = s => { for (const u of units(s)) out.add(u); };
-      const w = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
-        acceptNode: n => n.nodeType === 1 ? (skipped(n) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) : NodeFilter.FILTER_ACCEPT});
-      for (let n = w.nextNode(); n; n = w.nextNode()) {
-        if (n.nodeType === 3) { const r = seen.get(n); add(r && n.data === r.out ? r.en : n.data); }
-        else for (const a of ATTRS) if (n.hasAttribute(a)) add(n.getAttribute(a));
-      }
-      return [...out];
-    }};
-})();
+    signin: {
+      title: 'Sign in to GarlicSaves',
+      help: 'Pilgrim Garage uses GarlicSaves to decrypt and re-encrypt PS5 saves on real worker consoles. It never asks for your PSN password, 2FA code or PSN cookies.',
+      start: 'Sign in', code: 'Enter this code on garlicsaves.com:', link: 'Open garlicsaves.com', waiting: 'Waiting for approval…',
+      signedIn: 'Signed in as', signOut: 'Sign out (remove credential)', denied: 'Sign-in was denied.', expired: 'The code expired. Ask for a new one.', rate: 'GarlicSaves asked to slow down. Please wait and try again.'
+    },
+    pair: {
+      title: 'Pair with your PS5 (once per console)',
+      help: 'On your PS5 open Settings → System → System Software → Data Transfer, then choose "Pilgrim Garage Pairing". Keep this window open. Pairing waits up to 5 minutes.',
+      start: 'Start pairing', forget: 'Forget pairing',
+      firewall: 'If the PS5 cannot find this computer: allow TCP 1004-1005 and UDP 1006 on the private/local network, and on Windows turn on Network discovery and File and printer sharing for Private networks.',
+      timeout: 'Pairing timed out. Check the firewall/network hints and try again.'
+    },
+    download: {
+      title: 'Download your save from the PS5',
+      steps: ['Save your game on the PS5, then go to the PS5 home screen.', 'Click Download.', 'When the PS5 asks, hold its power button about a second and release. The console restarts into transfer mode, then restarts again when finished.'],
+      start: 'Download', needPower: 'PS5 approval: when the console asks, hold its power button about a second and release.',
+      accounts: 'This PS5 has Dying Light 2 saves for several accounts. Which one?',
+      files: 'Decrypted files', none: 'No files yet', progress: 'Save file', layout: 'Layout discovery', openEditor: 'Continue to Edit',
+      originalKept: 'The untouched encrypted original is stored on this computer before anything is decrypted. You can always send it back with "Put the originals back".'
+    },
+    edit: {
+      title: 'Edit your save', noOpen: 'Open a PC .sav or download a PS5 save first.',
+      tabs: { skills: 'Skills', inventory: 'Inventory', unlockables: 'Unlockables', segments: 'Segments', changes: 'Change log' },
+      base: 'Base skills', legend: 'Legend skills', level: 'Level', seed: 'Seed', amount: 'Amount', durability: 'Durability', id: 'Item ID', swap: 'Swap ID',
+      searchItems: 'Filter items by name…', allRows: 'All tabs', unlockNote: 'Unlockables are read-only (not proven editable).',
+      segments: 'SGDS / SGDD segments', offset: 'Offset', type: 'Type', size: 'Size', crc: 'CRC', status: 'Status', ok: 'OK', mismatch: 'MISMATCH', skipped: 'skipped',
+      changes: 'Every change is listed here.', noChanges: 'No changes yet.', saveFirst: 'Save edits before sending back.',
+      verified: 'Length unchanged · CRCs OK', unverified: 'Verification problem', parser: 'Parser', version: 'Version', gzip: 'gzip', crc: 'CRC',
+      buckets: 'Progression (read-only)', skillsHint: 'Values 0–32767. Base and legend skills are stored in the save.'
+    },
+    send: {
+      title: 'Send your edited save back to the PS5',
+      step1: 'First, DELETE the Dying Light 2 save on your PS5: Settings → Saved Data and Game/App Settings → Saved Data (PS5) → Delete. The transfer never overwrites an existing save, so the old one must be gone before you send.',
+      step2: 'On the PS5 open Data Transfer, pick "Pilgrim Garage", then Start Transfer. Do not press the console\'s power button during the transfer.',
+      prepare: 'Prepare encrypted save', prepared: 'Encrypted replacement is ready.', checkbox: 'I deleted the Dying Light 2 save on my PS5',
+      send: 'Send save to PS5', restoreTitle: 'Restore the untouched original save', restoreHelp: 'This re-sends the original encrypted save from the library for the same account. Delete the Dying Light 2 save on the PS5 first.',
+      firmwareBad: 'Send back is refused on PS5 system software 14.40 (reported broken). Download and edit still work.',
+      noAccount: 'No PSN account ID was found in this download; encrypting is not possible.',
+      openFirst: 'Download and edit a PS5 save first.'
+    },
+    library: {
+      title: 'Saved Saves', empty: 'No saves yet. Connect your PS5 or drop a PC save file here.',
+      source: 'Source', created: 'Downloaded', titleId: 'Title', owner: 'Account', status: 'Status', files: 'Files',
+      statuses: { downloaded: 'Original kept', edited: 'Edited', sent: 'Sent back', unsupported_layout: 'Unrecognised layout' },
+      ps5: 'PS5', pc: 'PC', restoreDone: 'Original restored', editedAt: 'Edited'
+    },
+    safety: {
+      title: 'What leaves this computer', subtitle: 'Network calls go only to garlicsaves.com and your PS5 on the local network. Nothing else.',
+      credentials: 'Remove GarlicSaves credential', removed: 'Credential removed.', notSignedIn: 'Not signed in.'
+    }
+  }
+};

@@ -257,3 +257,35 @@ with a local web UI (`ui/`) and packaging scripts (`scripts/`, `desktop/`).
   to the reflected polynomial `0x95AC9329AC4BC9B5` on the sample saves, see
   `docs/dl2-save-format.md`.
 - Whole app: GPL-3.0 + NOTICE.
+
+
+## 9. Implementation update (Phases 1-5 code shipped; hardware phases unverified)
+
+- `engine/dl2save.py` — DL2 save core (gzip/raw framing, RTTI parser dispatch, heuristic fallback,
+  skills/items/buckets edits, in-place ID swap, CRC-64, length invariant, undo). Tests:
+  `tests/test_dl2save.py`, `tests/test_fuzz.py`.
+- `engine/dl2rtti.py` — typed RTTI object-graph parser (Patch18_v112 and newer Patch20_v116);
+  reads SGDD class definitions, SGDS member entries, resolves item names/mods via `ItemId`
+  pointers, computes field offsets for edits. Format facts from SteffenL/file-format-docs
+  (read-only AGPL reference, no code copied).
+- `engine/dl2.py` — CLI: `inspect|verify|fix-crc|set-skill|set-item|garlic|app`.
+- `engine/garlic.py` (modified from Save Garage) + `engine/dl2garlic.py` + `engine/credstore.py` +
+  `engine/garlic_cli.py` — GarlicSaves client, chunked upload, device auth, keychain/env
+  credential storage, error mapping, secret scrubbing. Tests: `tests/test_garlic.py` (mock server).
+- `engine/dl2app.py` + `ui/` — local app server (HTTP on 127.0.0.1) and DL2-themed single-window
+  UI (Connect, Sign in, Pair, Download, Edit, Send back, Saved Saves, Safety/About; English
+  strings in `ui/i18n.js`). Orchestrates `vendor/poc` subprocesses for discovery/pair/download/
+  send-back and uses `GarlicClient` for decrypt/encrypt; stores originals before decrypt; writes
+  `layout.json` from decrypted files. Tests: `tests/test_app.py` (offline PC/app mode).
+- `vendor/poc/` — PS5 Data Transfer implementation, branding changed to "Pilgrim Garage" /
+  "Pilgrim Garage Pairing" (notes in `vendor/README.md`).
+- Docs: `docs/dl2-save-format.md` §13 (RTTI), `docs/dl2-ps5-layout.md` (discovery procedure;
+  UNVERIFIED hardware), `docs/ps5-roundtrip-log.md` (no hardware run), `TESTING.md`,
+  `docs/open-questions.md`.
+- Packaging: `scripts/build_linux.sh` (verified locally: PyInstaller one-folder + tar.gz),
+  `scripts/build_macos.sh`, `scripts/build_windows.bat` + `scripts/installer_windows.iss`,
+  `assets/icon*`; CI in `.github/workflows/ci.yml`.
+
+Hardware-only items (retail PS5 pairing/download/decrypt/send-back, PS5 inner layout, in-game
+verification) remain unverified and are listed in `docs/open-questions.md`; no hardware result is
+claimed.
