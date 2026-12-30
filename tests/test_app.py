@@ -327,3 +327,17 @@ def test_apply_with_no_changes_is_refused_without_writing(app):
     finally:
         dl2app.OPEN['session'] = None
         dl2app.OPEN['save'] = None
+
+
+def test_stale_error_is_cleared_when_edit_is_saved(app):
+    base, data = app
+    raw = ENDGAME.read_bytes()
+    st, res = post_bytes(base, '/api/pc/open?name=endgame.sav', raw)
+    assert st == 200, res
+    st, res = post_json(base, '/api/save/skill', {'kind': 'base', 'name': 'height_jump', 'value': 2})
+    assert st == 200, res
+    dl2app.STATE['error'] = {'code': 'no_edits', 'message': 'stale error from an earlier prepare'}
+    st, res = post_json(base, '/api/save/apply', {})
+    assert st == 200, res
+    st, _h, js = get(base, '/api/state')
+    assert json.loads(js)['error'] is None

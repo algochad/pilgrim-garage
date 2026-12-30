@@ -482,7 +482,7 @@ def open_meta() -> dict[str, Any] | None:
         'file': OPEN.get('progressRel'), 'name': Path(str(OPEN.get('progressRel') or '')).name,
         'version': s.version, 'parser': s.parser, 'gzipped': s.gzipped,
         'length': len(s.data), 'sizePreserved': len(s.data) == len(s.original_body),
-        'crcOk': s.crc_ok(), 'modified': s.modified(), 'changes': len(s.changes),
+        'crcOk': s.crc_ok(), 'modified': s.modified() or bool(s.changes), 'changes': len(s.changes),
         'skills': {'base': len(s.base_skills), 'legend': len(s.legend_skills)},
         'items': len(s.items), 'rows': [r.name for r in s.rows],
         'buckets': list(s.buckets),
@@ -1249,6 +1249,15 @@ def open_save_from_session(entry: dict[str, Any], load_edited: bool = True) -> N
     if not path.is_file():
         raise AppError('not_found', 'The decrypted progress file is missing; download again or check the library folder')
     save = dl2save.loadSaveFile(path)
+    if load_edited and edited.is_file():
+        cj = sess / 'changes.json'
+        if cj.is_file():
+            try:
+                saved = json.loads(cj.read_text(encoding='utf-8')).get('changes')
+                if isinstance(saved, list):
+                    save.changes = saved
+            except (OSError, ValueError):
+                pass
     with LOCK:
         OPEN['session'] = entry
         OPEN['save'] = save
@@ -1280,6 +1289,7 @@ def apply_open() -> Path:
     if not save.modified():
         with LOCK:
             STATE['message'] = 'No changes to save yet — change a value on Edit first.'
+            STATE['error'] = None
         add_log('Save edits skipped: no changes')
         raise AppError('no_edits',
                        'No changes to save yet — change a value, click that row\'s Apply (or just click Save edits: '
@@ -1304,6 +1314,7 @@ def apply_open() -> Path:
     OPEN['session'] = entry
     with LOCK:
         STATE['open'] = open_meta()
+        STATE['error'] = None
         if entry['source'] == 'ps5':
             STATE['send'].update({'stage': 'idle', 'message': 'Edits saved. Prepare the encrypted save for your PS5.',
                                   'canStart': False, 'encrypted': False, 'error': None,
@@ -1384,6 +1395,7 @@ def send_prepare_job(sid: str) -> None:
                                   'error': None, 'encrypted': False, 'deleteConfirmed': False,
                                   'restoreMode': False, 'canStart': False, 'sessionId': sid})
             STATE['stage'] = 'sending_prepare'
+            STATE['error'] = None
         entry = _session_info(sid)
         if entry.get('source') != 'ps5':
             raise AppError('bad_request', 'Only PS5 downloads can be prepared for the console')
@@ -1458,6 +1470,7 @@ def send_prepare_job(sid: str) -> None:
                 'message': 'Encrypted replacement is ready. DELETE the Dying Light 2 save on your PS5 first, then send.',
                 'error': None, 'sessionId': sid, 'restoreMode': False})
             STATE['stage'] = 'send_ready'
+            STATE['error'] = None
         add_log('Encrypted replacement prepared for %s' % rel)
     except BaseException as e:
         d = public_error(e)
@@ -1479,6 +1492,8 @@ def start_send_prepare() -> None:
             raise AppError('busy', 'Already preparing the encrypted save')
         check_ports()
         CANCEL.clear()
+        STATE['error'] = None
+        STATE['message'] = 'Preparing the encrypted save on GarlicSaves…'
     threading.Thread(target=send_prepare_job, args=(sid,), daemon=True).start()
 
 
@@ -1941,6 +1956,7 @@ class Handler(BaseHTTPRequestHandler):
                 save.setSkill(ref, value)
                 with LOCK:
                     STATE['open'] = open_meta()
+                    STATE['error'] = None
                     STATE['message'] = 'Changed skill %s to %s' % (ref, value)
                 self._json(200, save_state())
                 return
@@ -1968,6 +1984,7 @@ class Handler(BaseHTTPRequestHandler):
                     save.setItemField(ref, field, value)
                 with LOCK:
                     STATE['open'] = open_meta()
+                    STATE['error'] = None
                     STATE['message'] = 'Changed item %s %s' % (str(ref), field)
                 self._json(200, save_state())
                 return
@@ -1977,6 +1994,7 @@ class Handler(BaseHTTPRequestHandler):
                 undone = save.undo_last()
                 with LOCK:
                     STATE['open'] = open_meta()
+                    STATE['error'] = None
                     STATE['message'] = 'Undid %s' % (undone.get('field') if undone else 'nothing')
                 self._json(200, save_state())
                 return
@@ -1986,6 +2004,7 @@ class Handler(BaseHTTPRequestHandler):
                 fixed = save.fixCrc()
                 with LOCK:
                     STATE['open'] = open_meta()
+                    STATE['error'] = None
                     STATE['message'] = 'Fixed %d CRC(s)' % fixed
                 self._json(200, save_state())
                 return
