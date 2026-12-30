@@ -277,6 +277,7 @@ def test_tool_command_and_port_preflight(monkeypatch):
 
     class BadSock:
         def __init__(self, *a, **k): pass
+        def setsockopt(self, *a): pass
         def bind(self, *a):
             raise PermissionError(13, 'Permission denied')
         def close(self): pass

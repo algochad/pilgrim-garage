@@ -665,6 +665,9 @@ def check_ports() -> None:
         kind = socket.SOCK_STREAM if proto == 'tcp' else socket.SOCK_DGRAM
         s = socket.socket(socket.AF_INET, kind)
         try:
+            # SO_REUSEADDR ignores TIME_WAIT sockets left by a just-finished pairing/listener;
+            # an actually running listener still makes bind fail with EADDRINUSE.
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             s.bind(('0.0.0.0', port))
         except PermissionError:
             raise AppError('ports_privileged',
@@ -1183,7 +1186,6 @@ def start_download() -> None:
             raise AppError('busy', 'A download is already running')
         if not _disk_ok():
             raise AppError('disk_full', 'Not enough free disk space (need at least 256 MB free)')
-        check_ports()
         CANCEL.clear()
     threading.Thread(target=download_job, args=(dict(console),), daemon=True).start()
 
