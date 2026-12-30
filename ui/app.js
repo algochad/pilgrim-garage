@@ -535,9 +535,45 @@ function bindGlobal() {
   const apply = $('#btn-save-apply');
   apply.onclick = async () => {
     try {
+      if (saveState && saveState.save) {
+        // Apply pending skill inputs (value differs from saved state)
+        const skills = [
+          ...saveState.save.baseSkills.map(sk => ({kind: 'base', name: sk.name, value: sk.value})),
+          ...saveState.save.legendSkills.map(sk => ({kind: 'legend', name: sk.name, value: sk.value}))
+        ];
+        for (const sk of skills) {
+          const inp = $(`#edit-body input[data-name="${CSS.escape(sk.name)}"][data-kind="${sk.kind}"]`);
+          if (!inp) continue;
+          const v = parseInt(inp.value, 10);
+          if (!Number.isNaN(v) && v !== sk.value) {
+            saveState = await postJSON('/api/save/skill', {kind: sk.kind, name: sk.name, value: v});
+          }
+        }
+        // Apply pending item field inputs on visible inventory rows
+        for (const tr of $$('#edit-body tr[data-r][data-s]')) {
+          const r = parseInt(tr.dataset.r, 10), sl = parseInt(tr.dataset.s, 10);
+          const itemNow = saveState.save.rows[r] && saveState.save.rows[r].items[sl];
+          if (!itemNow) continue;
+          const ch = itemNow.chunk;
+          const fields = [
+            ['level', parseInt(tr.querySelector('.f-level').value, 10), ch.level],
+            ['seed', parseInt(tr.querySelector('.f-seed').value, 10), ch.seed],
+            ['amount', parseInt(tr.querySelector('.f-amount').value, 10), ch.amount],
+            ['durability', parseFloat(tr.querySelector('.f-dur').value), Math.round((ch.durability || 0) * 10) / 10]
+          ];
+          for (const [field, val, cur] of fields) {
+            if (Number.isNaN(val)) continue;
+            const same = field === 'durability' ? Math.abs(val - cur) < 0.05 : val === cur;
+            if (!same) {
+              saveState = await postJSON('/api/save/item', {ref: [r, sl], field, value: val});
+            }
+          }
+        }
+      }
       saveState = await postJSON('/api/save/apply', {});
       state = await api('/api/state');
-      renderEdit(); toast('Edits saved');
+      renderEdit();
+      toast('Edits saved (' + ((saveState.open && saveState.open.changes) || 0) + ' change(s))');
       if (state.open && state.open.source === 'ps5') go('send');
     } catch (e) {}
   };

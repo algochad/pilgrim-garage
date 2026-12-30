@@ -74,3 +74,32 @@ Fill this table from `<session>/layout.json` and the decrypted file listing (do 
 
 See `docs/open-questions.md` items 1-8 and 19. Until hardware verification, all Phase 3/4 PS5
 items remain **unverified**, and `TESTING.md` is the checklist for the person with the console.
+
+
+## OBSERVED on retail hardware (first real download, 2026-12-30)
+
+- Console: PS5-994, system software `14.42` (raw `14420001`), PC Wi-Fi `wlp0s20f3`, PS5 `192.168.1.85`.
+- Flow: Connect → GarlicSaves sign-in → Pair (after Linux port helper + ufw allow TCP 1004-1005 /
+  UDP 1006) → Download (power-button approval).
+- Downloaded entry 50, title `PPSA02261` (NA), account/user `1584fb52`, entry type save.
+  Downloaded files (both 20,971,520 bytes, stored untouched in `library/<session>/original/`):
+  - `Saves/1584fb52/PPSA02261/sdimg_DATA` (save image; decrypt input)
+  - `Saves/1584fb52/PPSA02261/sdimg_sce_bu_DATA` (sealed-key `.bin` companion sent with it in the
+    decrypt ZIP)
+- Decrypt job (`operation=decrypt`, `include_sce_sys=true`, `platform=ps5`) succeeded.
+  Decrypted files (relative paths under the decrypt result's top folder `sdimg_DATA/`):
+
+  | File | Size | Notes |
+  |---|---|---|
+  | `sdimg_DATA/sce_sys/param.sfo` | 2,860 | `FORMAT=ppr`, `CATEGORY=sd`, `ACCOUNT_ID=11a037253c4dba1f`, `MAINTITLE=Saved Data`; TITLE ID `PPSA02261` |
+  | `sdimg_DATA/sce_sys/keystone` | 96 | |
+  | `sdimg_DATA/SETTINGS.dat` | 7,189 | |
+  | `sdimg_DATA/save_main_0.sav` | 113,411 | **gzip (`1F 8B`), decompressed 355,905 bytes**, `EVersion::Patch31_v142`, contains `Skills::SkillInstance`, `SGDS`/`SGDD`; parsed unchanged by `engine/dl2save.py` with parser `rtti`: 15 base + 0 legend skills, 161 items, 8 rows, 16 unlockables, all type-2 CRCs OK |
+  | `sdimg_DATA/save_main_0_chp000.sbk` | 112,166 | gzip, decompressed body `EVersion::Patch30_v141`, also RTTI-parsed (checkpoint/backup save) |
+  | `sdimg_DATA/chives.json` | 782 | |
+
+- So the PS5 inner progress file is the **same PC `.sav` RTTI format** (gzip), just named
+  `save_main_0.sav` inside the decrypted slot folder; the RTTI parser read it unchanged.
+- Prepare encrypted save: workspace = decrypted folder tree with the edited
+  `sdimg_DATA/save_main_0.sav` replacing the decrypted one; GarlicSaves `encrypt` returned a
+  20,971,520-byte `encrypted.img` for account `11a037253c4dba1f` (send-back verification pending).

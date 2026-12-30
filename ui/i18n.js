@@ -51,7 +51,7 @@ window.I18N = {
       segments: 'SGDS / SGDD segments', offset: 'Offset', type: 'Type', size: 'Size', crc: 'CRC', status: 'Status', ok: 'OK', mismatch: 'MISMATCH', skipped: 'skipped',
       changes: 'Every change is listed here.', noChanges: 'No changes yet.', saveFirst: 'Save edits before sending back.',
       verified: 'Length unchanged · CRCs OK', unverified: 'Verification problem', parser: 'Parser', version: 'Version', gzip: 'gzip', crc: 'CRC',
-      buckets: 'Progression (read-only)', skillsHint: 'Values 0–32767. Base and legend skills are stored in the save.'
+      buckets: 'Progression (read-only)', hint: 'Change a value, then click that row\'s Apply — or just click Save edits (it applies pending field changes first). The Change log tab lists every recorded change.', skillsHint: 'Values 0–32767. Base and legend skills are stored in the save.'
     },
     send: {
       title: 'Send your edited save back to the PS5',

@@ -8,7 +8,7 @@ was reachable); nothing below is claimed as verified.
 
 | # | Date | Console / firmware | Step (Connect / Sign in / Pair / Download / Edit / Send) | Expected | Observed | Log / evidence (no secrets) |
 |---|---|---|---|---|---|---|
-| — | — | — | — | — | **NOT RUN — no hardware available** | `docs/open-questions.md` |
+| 1 | 2026-12-30 | PS5-994 / 14.42 (`14420001`) | Connect → Sign in → Pair → Download → Edit/Prepare | real download + decrypt | Connect found PS5 via unicast sweep; Pair needed Linux unprivileged ports (`ip_unprivileged_port_start=1004`) and ufw allow TCP 1004-1005/UDP 1006; Pair and Download succeeded; decrypt produced `sdimg_DATA/.../save_main_0.sav` (gzip, Patch31_v142, RTTI) | docs/dl2-ps5-layout.md; session 20261230-220547. Send-back/in-game result pending |
 
 ## In-game verification checklist (to fill after a real send-back)
 
