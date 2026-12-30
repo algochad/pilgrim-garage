@@ -54,15 +54,23 @@ as an edit.
 17. macOS local-network permission prompts / Gatekeeper and Windows SmartScreen documentation for
     unsigned installers.
 
-18. Patch20 inventory layout (`ghost.sav`, `christmas.sav`, `Eversion::Patch20_v116`): the
-    reference parser finds no inventory rows and its 41-byte chunk offsets decode nonsense there
-    (`docs/dl2-save-format.md` §10). Their skills/unlockables/segments parse and round-trip. A
-    newer-patch inventory parser is not implemented and no offsets are guessed. **User-reported
-    hint (unverified, from a non-retail workflow that this app does not support and does not
-    mention in its UI):** decrypted PS5 saves may contain a `.sav` file (e.g. `save_main_0.sav`)
-    plus `sce_sys/param.sfo` in a slot folder; the container size is fixed; newer game patches may
-    also edit legend levels, reputation and NG+ data, and the open-source DL2_Save_Editor parser
-    may be too old for them (a closed-source editor "SaveTailor" is reported to support newer
-    patches). Treat every part of this hint as unconfirmed until the first real Data Transfer
-    download and in-game test; capture the exact file listing, versions and section markers in
+18. ~~Patch20 inventory layout~~ **Resolved on the PC samples**: SteffenL/file-format-docs
+    `games/dying-light-2/GameSave.bt` documents the typed RTTI object graph; re-implemented in
+    `engine/dl2rtti.py`, it reads skills, inventory items (names, level/seed/amount/durability,
+    mods) and progression buckets from all three samples including the Patch20_v116
+    `ghost.sav`/`christmas.sav` (`docs/dl2-save-format.md` §13). Remaining sub-questions:
+    (a) confirm in game that writing `m_SkillLevel`, the packed `m_Seed`, `m_Count`,
+    `m_Condition` and a shorter NUL-padded `m_NameId` is accepted (PC and PS5);
+    (b) confirm the level scale in `m_Seed` low u16 (observed multiples of 1024: 3072, 4096,
+    6144, 9216); (c) whether even newer patches change RTTI class field sets — the parser reads
+    field offsets dynamically, so extra fields are tolerated as long as the required fields keep
+    their names and types. **User-reported hint (unverified, from a non-retail workflow that this
+    app does not support and does not mention in its UI):** decrypted PS5 saves may contain a
+    `.sav` file (e.g. `save_main_0.sav`) plus `sce_sys/param.sfo` in a slot folder; the container
+    size is fixed; newer game patches also change legend levels, reputation and NG+ data. Treat
+    every part of this hint as unconfirmed until the first real Data Transfer download and
+    in-game test; capture the exact file listing, versions and section markers in
     `docs/dl2-ps5-layout.md`.
+19. RTTI on PS5: whether the decrypted PS5 inner save is the same RTTI file as PC .sav (expected
+    if it is a .sav, to be confirmed from the first real download).
+

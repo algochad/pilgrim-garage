@@ -228,6 +228,7 @@ class Skill:
     points_data: bytes
     value: int
     kind: str = 'base'          # 'base' or 'legend'
+    signed: bool = False        # RTTI m_SkillLevel is an int16
 
 
 @dataclass
@@ -259,6 +260,7 @@ class InventoryChunk:
     amount_raw: bytes
     durability_raw: bytes
     counter_stats_raw: bytes
+    offsets: dict[str, int] | None = None
 
     @classmethod
     def read(cls, data: bytes | bytearray, data_index: int) -> 'InventoryChunk':
@@ -293,6 +295,7 @@ class InventoryChunk:
             'durability_raw': self.durability,
             'counter_stats': self.counter_stats,
             'space_hex': self.space.hex(),
+            'rtti': self.offsets is not None,
         }
 
 
@@ -306,6 +309,14 @@ class InventoryItem:
     mods: list[Mod] = field(default_factory=list)
     row: int = 0
     slot: int = 0
+    name_field: dict[str, int] | None = None
+    shared_id_record: int = 1
+
+    @property
+    def name_capacity(self) -> int:
+        if self.name_field is not None:
+            return int(self.name_field['capacity'])
+        return self.size - 4
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -315,6 +326,7 @@ class InventoryItem:
             'row': self.row,
             'slot': self.slot,
             'record_id': self.index,
+            'nameCapacity': self.name_capacity,
             'chunk': self.chunk.to_dict(),
             'mods': [m.name for m in self.mods],
         }
@@ -878,6 +890,8 @@ class SaveFile:
         self.rows: list[InventoryRow] = []
         self.segments: list[Segment] = []
         self.changes: list[dict[str, Any]] = []
+        self.buckets: list[dict[str, Any]] = []
+        self.parser: str = 'legacy'
         self._undo_groups: list[tuple[list[tuple[int, bytes]], int]] = []
         self._op_patches: list[tuple[int, bytes]] | None = None
         self._op_logged: int = 0
@@ -923,6 +937,11 @@ class SaveFile:
             for skill in pool:
                 if skill.name == name:
                     return skill
+            if name.endswith('_skill'):
+                short = name[:-len('_skill')]
+                for skill in pool:
+                    if skill.name == short:
+                        return skill
             raise EditError('unknown skill %r' % (ref,))
         raise EditError('bad skill reference %r' % (ref,))
 
@@ -996,17 +1015,47 @@ class SaveFile:
                     self._write(seg.offset + 8, struct.pack('<Q', calc), None, log=False)
                     seg.stored_crc = calc
 
+    def _read_chunk_live(self, item: 'InventoryItem') -> InventoryChunk:
+        off = item.chunk.offsets
+        if off is not None:
+            d = self.data
+            lvl_raw = bytes(d[off['level']:off['level'] + 2])
+            seed_raw = bytes(d[off['seed']:off['seed'] + 2])
+            amt_raw = bytes(d[off['amount']:off['amount'] + 4])
+            dur_raw = bytes(d[off['durability']:off['durability'] + 4])
+            cs_off = off.get('counter_stats')
+            cs_raw = bytes(d[cs_off:cs_off + 4]) if cs_off is not None else b'\x00\x00\x00\x00'
+            return InventoryChunk(
+                index=off['level'],
+                level=struct.unpack('<H', lvl_raw)[0],
+                seed=struct.unpack('<H', seed_raw)[0],
+                amount=struct.unpack('<i', amt_raw)[0],
+                durability=struct.unpack('<f', dur_raw)[0],
+                counter_stats=struct.unpack('<I', cs_raw)[0],
+                space=b'',
+                lvl_raw=lvl_raw, seed_raw=seed_raw, amount_raw=amt_raw,
+                durability_raw=dur_raw, counter_stats_raw=cs_raw,
+                offsets=off,
+            )
+        return InventoryChunk.read(self.data, item.chunk.index)
+
     def _refresh(self) -> None:
         """Re-read decoded values from self.data after edits."""
         for skill in self.base_skills + self.legend_skills:
             skill.points_data = bytes(self.data[skill.index + skill.size: skill.index + skill.size + 2])
-            skill.value = struct.unpack('<H', skill.points_data)[0]
+            skill.value = struct.unpack('<h' if skill.signed else '<H', skill.points_data)[0]
         for item in self.items:
-            item.chunk = InventoryChunk.read(self.data, item.chunk.index)
-            record = bytes(self.data[item.index:item.index + item.size])
-            # name keeps trailing SGDs stripped and NUL/0x01 removed
-            base = record[:-4] if record.endswith(b'SGDs') else record
-            item.name = base.decode('latin1').replace('\x00', '').replace('\x01', '')
+            item.chunk = self._read_chunk_live(item)
+            if item.name_field is not None:
+                lo = item.name_field['len_offset']
+                do = item.name_field['data_offset']
+                n = struct.unpack_from('<H', self.data, lo)[0]
+                item.name = bytes(self.data[do:do + n]).decode('latin1')
+            else:
+                record = bytes(self.data[item.index:item.index + item.size])
+                # name keeps trailing SGDs stripped and NUL/0x01 removed
+                base = record[:-4] if record.endswith(b'SGDs') else record
+                item.name = base.decode('latin1').replace('\x00', '').replace('\x01', '')
         for seg in self.segments:
             if seg.type == 2:
                 seg.stored_crc = struct.unpack_from('<Q', self.data, seg.offset + 8)[0]
@@ -1015,11 +1064,12 @@ class SaveFile:
     def setSkill(self, ref: Any, value: int) -> Skill:
         if isinstance(value, bool) or not isinstance(value, int):
             raise EditError('skill value must be an integer')
-        if not 0 <= value <= 0xFFFF:
-            raise EditError('skill value must be 0..65535')
         skill = self.find_skill(ref)
+        hi = 0x7FFF if skill.signed else 0xFFFF
+        if not 0 <= value <= hi:
+            raise EditError('skill value must be 0..%d' % hi)
         at = skill.index + skill.size
-        new = struct.pack('<H', value)
+        new = struct.pack('<h' if skill.signed else '<H', value)
         self._begin_op()
         try:
             self._write(at, new, {
@@ -1035,29 +1085,54 @@ class SaveFile:
     def setItemField(self, ref: Any, field_name: str, value: Any) -> InventoryItem:
         item = self.find_item(ref)
         chunk = item.chunk
-        i = chunk.index
-        if field_name == 'level':
-            if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 0xFFFF:
-                raise EditError('level must be 0..65535')
-            at, raw, old = i + 0, struct.pack('<H', value), chunk.level
-        elif field_name == 'seed':
-            if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 0xFFFF:
-                raise EditError('seed must be 0..65535')
-            at, raw, old = i + 2, struct.pack('<H', value), chunk.seed
-        elif field_name == 'amount':
-            if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 0xFFFFFFFF:
-                raise EditError('amount must be 0..4294967295')
-            at, raw, old = i + 4, struct.pack('<I', value), chunk.amount
-        elif field_name == 'durability':
-            if isinstance(value, bool) or not isinstance(value, (int, float)):
-                raise EditError('durability must be a number')
-            f = float(value)
-            if not math.isfinite(f) or f < 0 or f > 1_000_000:
-                raise EditError('durability must be a finite number in 0..1000000')
-            at, raw, old = i + 8, struct.pack('<f', f), chunk.durability
+        if chunk.offsets is not None:
+            off = chunk.offsets
+            if field_name == 'level':
+                if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 0xFFFF:
+                    raise EditError('level must be 0..65535')
+                at, raw, old = off['level'], struct.pack('<H', value), chunk.level
+            elif field_name == 'seed':
+                if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 0xFFFF:
+                    raise EditError('seed must be 0..65535')
+                at, raw, old = off['seed'], struct.pack('<H', value), chunk.seed
+            elif field_name == 'amount':
+                if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 0x7FFFFFFF:
+                    raise EditError('amount must be 0..2147483647')
+                at, raw, old = off['amount'], struct.pack('<i', value), chunk.amount
+            elif field_name == 'durability':
+                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                    raise EditError('durability must be a number')
+                f = float(value)
+                if not math.isfinite(f) or f < 0 or f > 1_000_000:
+                    raise EditError('durability must be a finite number in 0..1000000')
+                at, raw, old = off['durability'], struct.pack('<f', f), chunk.durability
+            else:
+                raise EditError('unknown or unproven item field %r (use level, seed, amount, durability, or swap the ID)'
+                                % field_name)
         else:
-            raise EditError('unknown or unproven item field %r (use level, seed, amount, durability, or swap the ID)'
-                            % field_name)
+            i = chunk.index
+            if field_name == 'level':
+                if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 0xFFFF:
+                    raise EditError('level must be 0..65535')
+                at, raw, old = i + 0, struct.pack('<H', value), chunk.level
+            elif field_name == 'seed':
+                if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 0xFFFF:
+                    raise EditError('seed must be 0..65535')
+                at, raw, old = i + 2, struct.pack('<H', value), chunk.seed
+            elif field_name == 'amount':
+                if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 0xFFFFFFFF:
+                    raise EditError('amount must be 0..4294967295')
+                at, raw, old = i + 4, struct.pack('<I', value), chunk.amount
+            elif field_name == 'durability':
+                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                    raise EditError('durability must be a number')
+                f = float(value)
+                if not math.isfinite(f) or f < 0 or f > 1_000_000:
+                    raise EditError('durability must be a finite number in 0..1000000')
+                at, raw, old = i + 8, struct.pack('<f', f), chunk.durability
+            else:
+                raise EditError('unknown or unproven item field %r (use level, seed, amount, durability, or swap the ID)'
+                                % field_name)
         self._begin_op()
         try:
             self._write(at, raw, {
@@ -1081,22 +1156,31 @@ class SaveFile:
         if '_' not in new_id and (new_id + 'SGDs') not in _NIGHTRUNNER_ITEMS:
             raise EditError("item IDs contain '_' (e.g. Token_Short); %r would not be recognised as an item" % new_id)
         item = self.find_item(ref)
-        capacity = item.size - 4
+        capacity = item.name_capacity
         if capacity < 0:
             raise EditError('item record is too small to hold an ID')
         if len(enc) > capacity:
             raise ItemIdTooLongError(
                 'item ID %r is %d bytes; record %r holds at most %d (no record resizing)'
                 % (new_id, len(enc), item.name, capacity))
-        record = enc + b'\x00' * (capacity - len(enc))
         old_name = item.name
+        if item.name_field is not None:
+            if item.shared_id_record > 1:
+                raise EditError('item %r shares its ID record with %d items; swapping it is not proven safe'
+                                % (old_name, item.shared_id_record))
+            lo = item.name_field['len_offset']
+            record = struct.pack('<H', len(enc)) + enc + b'\x00' * (capacity - len(enc))
+            at = lo
+        else:
+            record = enc + b'\x00' * (capacity - len(enc))
+            at = item.index
         self._begin_op()
         try:
-            self._write(item.index, record, {
+            self._write(at, record, {
                 'kind': 'item-id', 'target': 'item[%d:%d] %s' % (item.row, item.slot, old_name),
                 'field': 'id', 'old': old_name, 'new': new_id,
             })
-            self._update_crcs_after_edit(item.index, len(record))
+            self._update_crcs_after_edit(at, len(record))
         finally:
             self._end_op()
             self._refresh()
@@ -1236,6 +1320,8 @@ class SaveFile:
             'baseSkills': [{'index': s.index, 'name': s.name, 'value': s.value} for s in self.base_skills],
             'legendSkills': [{'index': s.index, 'name': s.name, 'value': s.value} for s in self.legend_skills],
             'unlockables': [{'index': u.index, 'name': u.name} for u in self.unlockables],
+            'buckets': list(self.buckets),
+            'parser': self.parser,
             'rows': [r.to_dict() for r in self.rows] if include_items else
                     [{'name': r.name, 'items': len(r.items)} for r in self.rows],
             'items': [i.to_dict() for i in self.items] if include_items else [],
@@ -1247,6 +1333,62 @@ class SaveFile:
 # --------------------------------------------------------------------------------------------
 # Entry point
 # --------------------------------------------------------------------------------------------
+
+
+def _load_rtti_into(save: 'SaveFile', body: bytes) -> bool:
+    """Populate `save` from the RTTI object graph (Patch18/Patch20 and later). False if unavailable."""
+    try:
+        from . import dl2rtti
+    except ImportError:  # pragma: no cover - upstream style import
+        import dl2rtti  # type: ignore
+    try:
+        r = dl2rtti.parseRtti(body)
+    except Exception:
+        return False
+    if not (r.skills or r.items):
+        return False
+    save.version = r.version or save.version
+    save.parser = 'rtti'
+    save.base_skills = []
+    save.legend_skills = []
+    for sk in r.skills:
+        skill = Skill(name=sk.name, index=sk.value_offset, size=0, sgd_data=b'',
+                      points_data=struct.pack('<h', max(-32768, min(32767, sk.value))),
+                      value=sk.value, kind=sk.kind, signed=True)
+        (save.legend_skills if sk.kind == 'legend' else save.base_skills).append(skill)
+    save.buckets = [{'code': b.code, 'name': b.name, 'level': b.level, 'points': b.points}
+                    for b in r.buckets]
+    try:
+        save.unlockables = _analyze_unlockables(body)
+    except DL2Error:
+        save.unlockables = []
+    by_bucket: dict[str, list[InventoryItem]] = {}
+    for ri in r.items:
+        off = dict(ri.offsets)
+        chunk = InventoryChunk(
+            index=off['level'], level=ri.level, seed=ri.seed, amount=ri.amount,
+            durability=ri.durability, counter_stats=ri.counter_stats, space=b'',
+            lvl_raw=struct.pack('<H', ri.level), seed_raw=struct.pack('<H', ri.seed),
+            amount_raw=struct.pack('<i', ri.amount), durability_raw=struct.pack('<f', ri.durability),
+            counter_stats_raw=struct.pack('<I', ri.counter_stats), offsets=off)
+        item = InventoryItem(
+            name=ri.name, index=ri.payload_offset, size=ri.size, sgd_data=b'', chunk=chunk,
+            mods=[Mod(name=m, index=0, data_content=b'') for m in ri.mods],
+            name_field=dict(ri.name_field), shared_id_record=ri.shared_id_record)
+        by_bucket.setdefault(_classify_item_name(ri.name), []).append(item)
+    rows: list[InventoryRow] = []
+    for key, label in _ROW_NAMES:
+        items = by_bucket.get(key)
+        if not items:
+            continue
+        row = InventoryRow(name=label, items=items)
+        for slot, item in enumerate(items):
+            item.row = len(rows)
+            item.slot = slot
+        rows.append(row)
+    save.rows = rows
+    save._refresh()
+    return True
 
 
 def loadSave(data: bytes | bytearray | memoryview, *, name: str | None = None,
@@ -1291,6 +1433,10 @@ def loadSave(data: bytes | bytearray | memoryview, *, name: str | None = None,
 
     m = _VERSION_RE.search(body)
     save.version = m.group(0).decode('ascii', 'replace') if m else 'Unknown'
+    save.segments = _scan_segments(body)
+
+    if _load_rtti_into(save, body):
+        return save
 
     skill_start = _find(body, SKILLS_START, 0)
     if skill_start == 0:

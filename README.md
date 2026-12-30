@@ -22,6 +22,7 @@ python -m engine.dl2 fix-crc save.sav [-o out.sav | --in-place]
 python -m engine.dl2 set-skill save.sav height_jump_skill 300 [-o out.sav | --in-place]
 python -m engine.dl2 set-item save.sav 0 level=1234 seed=4321 amount=42 durability=99.5 \
     --swap-id Token_Short [-o out.sav | --in-place]
+python -m engine.dl2 inspect vendor/dl2-save-editor/samples/ghost.sav --json --no-items  # Patch20 too
 python -m engine.dl2 garlic ...   # GarlicSaves client: login|jobs|job|decrypt|encrypt|derive|resign
 ```
 
@@ -58,6 +59,11 @@ fork are kept intact; `NOTICE` carries an appended section for the DL2 additions
 - **Dying_Light_2_Checksum** by B-a-t-a-n-g — used as a read-only reference for understanding the
   SGDS/SGDD CRC-64 scheme only; no code copied (the upstream has no license). The CRC-64 is
   re-implemented in `engine/dl2save.py` from the published parameters.
+- **SteffenL/file-format-docs** (`games/dying-light-2/GameSave.bt`, AGPL-3.0) — read-only
+  reference for the typed RTTI save layout (skills, inventory, progression buckets) used to
+  support older and newer Dying Light 2 patches; cloned under `reference/` (gitignored), **not**
+  vendored, and no template code copied. The Python parser in `engine/dl2rtti.py` was written
+  independently from the format facts and verified against the sample saves.
 
 Dying Light 2 is a trademark of Techland. This project is not affiliated with or endorsed by
 Techland. No game files, keys, or other people's saves are included in this repository.

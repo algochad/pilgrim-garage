@@ -293,3 +293,7 @@ Modified from the projects above, November 2026:
 - **Dying_Light_2_Checksum** by B-a-t-a-n-g — https://github.com/B-a-t-a-n-g/Dying_Light_2_Checksum —
   read as a reference for the SGDS/SGDD CRC-64 field layout and polynomial parameters; no code
   copied.
+- **file-format-docs** by Steffen André Langnes (SteffenL) —
+  https://github.com/SteffenL/file-format-docs (AGPL-3.0) — `games/dying-light-2/GameSave.bt`
+  and `index.md` read as a format reference for the RTTI object graph (skills, inventory,
+  progression buckets) in `engine/dl2rtti.py`; no template code copied or vendored.

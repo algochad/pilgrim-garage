@@ -61,38 +61,55 @@ def test_byte_identical_roundtrip_gzip(path):
 def test_parse_endgame_details():
     s = load(ENDGAME)
     assert s.version == 'EVersion::Patch18_v112'
+    assert s.parser == 'rtti'
     assert len(s.base_skills) == 68
     assert len(s.legend_skills) == 10
     assert len(s.unlockables) == 1173
+    assert len(s.items) == 457
     assert [(r.name, len(r.items)) for r in s.rows] == [
-        ('Tokens/Tickets', 7), ('Equipment', 37), ('Outfits/Craftresources', 103),
-        ('Weapons', 4), ('Consumables', 16), ('Weapons', 13), ('Ammunition', 9)]
-    assert len(s.items) == 189
+        ('Tokens/Tickets', 8), ('Equipment', 35), ('Outfits/Craftresources', 188),
+        ('Consumables', 39), ('Accessories', 18), ('Quest Items', 4),
+        ('Ammunition', 12), ('Weapons', 125), ('Items', 28)]
     item = s.items[0]
-    assert item.name == 'Chapter2_Regular_Mission_Ticket'
-    assert item.size == 35
-    assert (item.chunk.level, item.chunk.seed, item.chunk.amount) == (3072, 7312, 999999)
-    assert item.chunk.durability == pytest.approx(149.0)
-    assert all(isinstance(sk.value, int) and 0 <= sk.value <= 0xFFFF
+    assert item.name == 'Chapter1_Elite_Mission_Ticket'
+    assert (item.chunk.level, item.chunk.seed, item.chunk.amount) == (4096, 11664, 10000)
+    assert item.chunk.durability == pytest.approx(-1.0)
+    assert item.name_capacity == 29
+    assert all(isinstance(sk.value, int) and -32768 <= sk.value <= 32767
                for sk in s.base_skills + s.legend_skills)
-    assert s.find_skill('height_jump_skill').value == 255
+    assert s.find_skill('height_jump').value == 1
+    assert s.find_skill('height_jump_skill').value == 1          # legacy suffix alias
+    assert [b['name'] for b in s.buckets] == [
+        'Traversal', 'Combat', 'Exploration', 'World', 'Inhibitors', 'LegendPoints']
+    assert s.buckets[-1]['level'] == 250
 
 
-def test_parse_patch20_samples_skill_unlock_segments():
-    for path, ver in ((GHOST, 'EVersion::Patch20_v116'), (CHRISTMAS, 'EVersion::Patch20_v116')):
+def test_parse_patch20_samples_inventory_skills_segments():
+    # Patch20_v116 (the newer layout): RTTI gives the real inventory that the heuristic
+    # reference parser (DL2_Save_Editor) cannot read on these saves.
+    expect = {
+        GHOST: dict(base=72, legend=15, unlock=1429, items=1146,
+                    first=('Token_Exploration', 6144, 0, 9999, -1.0), legend_level=250),
+        CHRISTMAS: dict(base=66, legend=14, unlock=1436, items=958,
+                        first=('Event_WinterEvent_Valuable_SantaLetter', 0, 32976, 10000, -1.0),
+                        legend_level=300),
+    }
+    for path, e in expect.items():
         s = D.loadSave(path.read_bytes())
-        assert s.version == ver
-        assert len(s.base_skills) > 0 and len(s.legend_skills) > 0
-        assert len(s.unlockables) > 1000
-        assert len(s.segments) == 50
-        assert all(seg.type == 1 for seg in s.segments)
-        # The reference parser's fixed 41-byte chunk header does not match these Patch20
-        # samples (its indicator check rejects them); we report no rows rather than guessing.
-        assert s.rows == []
-        assert s.verify() == []
+        assert s.version == 'EVersion::Patch20_v116'
+        assert s.parser == 'rtti'
+        assert len(s.base_skills) == e['base'] and len(s.legend_skills) == e['legend']
+        assert len(s.unlockables) == e['unlock']
+        assert len(s.items) == e['items'] and sum(len(r.items) for r in s.rows) == e['items']
+        assert len(s.segments) == 50 and all(seg.type == 1 for seg in s.segments)
+        it = s.items[0]
+        assert (it.name, it.chunk.level, it.chunk.seed, it.chunk.amount, it.chunk.durability) == (
+            e['first'][0], e['first'][1], e['first'][2], e['first'][3], e['first'][4])
+        legg = [b for b in s.buckets if b['name'] == 'LegendPoints'][0]
+        assert legg['level'] == e['legend_level']
+        assert s.verify() == [] and s.crc_ok()
+        assert s.serialize() == path.read_bytes()
 
-
-# --------------------------------------------------------------------------- edits
 
 def test_edit_skill_and_item_roundtrip():
     raw = ENDGAME.read_bytes()
@@ -155,32 +172,62 @@ def test_swap_item_id_fitting_and_too_long():
     raw = ENDGAME.read_bytes()
     s = D.loadSave(raw)
     target = s.items[0]
-    capacity = target.size - 4
+    capacity = target.name_capacity
     # too long -> typed error, nothing changes
     with pytest.raises(D.ItemIdTooLongError):
-        s.swapItemId(0, 'Token_' + 'X' * capacity)  # valid ID, too long
+        s.swapItemId(target, 'Token_' + 'X' * capacity)  # valid ID, too long
     assert s.changes == [] and s.serialize() == raw
-    # fitting shorter ID -> in place, zero padded, stats preserved, re-parse works
-    s.setItemField(0, 'level', 55)
-    s.setItemField(0, 'amount', 7)
-    s.swapItemId(0, 'Token_Short')
+    # fitting shorter ID -> in place, stats preserved, re-parse works
+    s.setItemField(target, 'level', 55)
+    s.setItemField(target, 'amount', 7)
+    s.swapItemId(target, 'Token_OperaToken')            # 16 bytes <= capacity
     out = s.serialize()
     assert len(out) == len(raw)
     s2 = D.loadSave(out)
-    assert s2.items[0].name == 'Token_Short'
-    assert s2.items[0].index == target.index and s2.items[0].size == target.size
-    assert s2.items[0].chunk.level == 55 and s2.items[0].chunk.amount == 7
-    assert [(r.name, len(r.items)) for r in s2.rows] == [(r.name, len(r.items)) for r in s.rows]
-    assert [(i.name, i.index) for i in s2.items] == [('Token_Short', target.index)] + \
-        [(i.name, i.index) for i in s.items[1:]]
+    found = [i for i in s2.items if i.index == target.index]
+    assert len(found) == 1
+    changed = found[0]
+    assert changed.name == 'Token_OperaToken'
+    assert changed.chunk.level == 55 and changed.chunk.amount == 7
+    assert len(s2.items) == len(s.items)
     assert s2.verify() == []
     # full-capacity ID (same size) also fits
     s3 = D.loadSave(raw)
-    full = 'Y' * (capacity - 1) + '_'
-    s3.swapItemId(0, full)
+    full = 'Token_' + 'Y' * (capacity - 6)
+    assert len(full) == capacity
+    s3.swapItemId(target, full)
     s4 = D.loadSave(s3.serialize())
-    assert s4.items[0].name == full
+    found4 = [i for i in s4.items if i.index == target.index]
+    assert len(found4) == 1 and found4[0].name == full and found4[0].name_capacity == capacity
     assert s4.verify() == []
+
+
+def test_patch20_edits_on_latest_saves():
+    for path in (GHOST, CHRISTMAS):
+        raw = path.read_bytes()
+        s = D.loadSave(raw)
+        assert s.parser == 'rtti'
+        s.setSkill('height_jump_skill', 9)
+        # choose an item whose ID record fits 'Token_Edit'
+        target = next(i for i in s.items if i.name_capacity >= len('Token_Edit'))
+        idx = target.index
+        s.setItemField(target, 'level', 2048)
+        s.setItemField(target, 'seed', 1234)
+        s.setItemField(target, 'amount', 77)
+        s.setItemField(target, 'durability', 88.5)
+        s.swapItemId(target, 'Token_Edit')
+        out = s.serialize()
+        assert len(out) == len(raw) and out != raw
+        s2 = D.loadSave(out)
+        assert s2.parser == 'rtti'
+        assert s2.find_skill('height_jump_skill').value == 9
+        found = [i for i in s2.items if i.index == idx]
+        assert len(found) == 1
+        it = found[0]
+        assert it.name == 'Token_Edit'
+        assert (it.chunk.level, it.chunk.seed, it.chunk.amount) == (2048, 1234, 77)
+        assert it.chunk.durability == pytest.approx(88.5, rel=1e-6)
+        assert s2.verify() == [] and s2.crc_ok()
 
 
 def test_invalid_edits_raise_typed_errors():
@@ -216,10 +263,10 @@ def test_undo_last():
     assert s.changes[-1]['field'] == 'level'
     undone = s.undo_last()
     assert undone['field'] == 'level'
-    assert s.items[0].chunk.level == 3072
+    assert s.items[0].chunk.level == 4096
     assert len(s.changes) == 1
     s.undo_last()
-    assert s.find_skill('height_jump_skill').value == 255
+    assert s.find_skill('height_jump_skill').value == 1
     assert s.changes == []
     assert s.serialize() == raw
 
@@ -324,7 +371,7 @@ def test_cli_inspect_verify_fix_crc(tmp_path):
     doc = json.loads(r.stdout)
     assert doc['version'] == 'EVersion::Patch18_v112'
     assert doc['crcOk'] is True
-    assert len(doc['rows']) == 7
+    assert len(doc['rows']) == 9
 
     r = run_cli('verify', GHOST)
     assert r.returncode == 0 and 'OK' in r.stdout
@@ -360,8 +407,9 @@ def test_cli_set_skill_and_set_item(tmp_path):
                 '--swap-id', 'Token_New', '-o', out2)
     assert r.returncode == 0, r.stderr
     s2 = D.loadSave(out2.read_bytes())
-    it = s2.items[0]
-    assert it.name == 'Token_New'
+    found = [i for i in s2.items if i.name == 'Token_New']
+    assert len(found) == 1
+    it = found[0]
     assert (it.chunk.level, it.chunk.seed, it.chunk.amount) == (12, 34, 56)
     assert it.chunk.durability == pytest.approx(88.5, rel=1e-6)
     assert s2.verify() == []

@@ -95,3 +95,10 @@ Dying Light 2 additions include:
 
 The GPL-3.0 license and all of Save Garage's additional terms above continue to apply to the whole
 work.
+
+Dying Light 2 format research:
+- SteffenL/file-format-docs (https://github.com/SteffenL/file-format-docs, AGPL-3.0): the
+  GameSave.bt binary template was read as a format reference for the RTTI save structure
+  (skills, inventory, progression). It is not included or copied into this repository; the
+  parser in engine/dl2rtti.py is an independent Python implementation verified against the
+  MIT-licensed sample saves.

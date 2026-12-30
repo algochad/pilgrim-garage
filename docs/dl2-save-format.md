@@ -185,20 +185,17 @@ Listed in `docs/open-questions.md`. Hardware-only unknowns come first, starting 
 are inside a decrypted DL2 PS5 save.
 
 
-## 10. Patch20 samples (ghost.sav, christmas.sav) — measured parser limitation
+## 10. Patch20 samples (ghost.sav, christmas.sav) — heuristic parser limitation, solved by RTTI
 
-Running the ported reference algorithm on the two `EVersion::Patch20_v116` samples (`ghost.sav`,
-`christmas.sav`) parses version, skills (u16 values), unlockables and all 50 SGDS/SGDD type-1
-segments, and round-trips byte-identically. It finds **no inventory rows**: the reference
-parser's `find_first_sgd_index` skips candidate `SGDs` markers whose two preceding indicator
-bytes are zero (`file_analyser.rs:1137-1149`) and returns `Ok(0)` (or no match) on these saves,
-so `get_all_items` breaks with zero rows. Their inventory chunk bytes also do not decode to sane
-`level/seed/amount/durability` values under the reference's fixed 41-byte offsets (for example
-`ghost.sav` at the first marker decodes amount `1060798464`, durability ≈ `7.3e-42`). This is a
-real format difference between Patch18_v112 and Patch20_v116, not a port bug; **no offsets were
-guessed**. Inventory editing is therefore exposed only when the parser yields validated rows
-(the endgame sample: 7 rows, 189 items). Newer-patch inventory support is an open question
-(`docs/open-questions.md` #18).
+The heuristic string scanner ported from DL2_Save_Editor (`§2-§6`) parses version, skills,
+unlockables and all 50 SGDS/SGDD type-1 segments on the two `EVersion::Patch20_v116` samples and
+round-trips them byte-identically, but finds **no inventory rows**: its `find_first_sgd_index`
+skips candidate `SGDs` markers whose two preceding indicator bytes are zero
+(`file_analyser.rs:1137-1149`) and returns `Ok(0)` on these saves, and their inventory bytes do not
+decode to sane `level/seed/amount/durability` under its fixed 41-byte offsets. That heuristic is
+only the fallback now. The real typed layout (RTTI, §13) reads both Patch18_v112 and
+Patch20_v116 completely: `ghost.sav` has 1,146 inventory items and `christmas.sav` 958, verified
+below. No offsets were guessed.
 
 ## 11. Shorter item ID swap (in-place, verified)
 
@@ -219,4 +216,138 @@ edited save re-parses with the same rows, item order and chunk values. Verified 
   CRC status, `fixCrc`, `serialize` (byte-identical when unchanged; type-2 CRCs recomputed after
   edits; deterministic re-gzip iff input was gzipped; length invariant enforced), `verify`,
   `undo_last`/`undo_all`.
-- Tests: `tests/test_dl2save.py` (24 tests) covering all Phase 1 acceptance items.
+- Tests: `tests/test_dl2save.py` (25 tests) covering all Phase 1 acceptance items and the RTTI
+  parser/editor on all three samples.
+
+
+## 13. RTTI object graph — the real typed layout (Patch18 and Patch20+)
+
+Sources: `SteffenL/file-format-docs`, `games/dying-light-2/GameSave.bt` and `index.md` (AGPL-3.0,
+cloned read-only under `reference/` and **not** vendored; no template code copied — only the format
+facts below, re-implemented independently in Python), plus direct verification against all three
+vendor samples (`endgame.sav` Patch18_v112, `ghost.sav`/`christmas.sav` Patch20_v116).
+
+### 13.1 Container inside the decompressed body
+
+```
+file_t:
+  i32 magic = -1                 ; 0xFFFFFFFF
+  u32 b = 0
+  u32 c = 35                     ; observed constant
+  u32 game_version_num           ; 112 (Patch18_v112), 116 (Patch20_v116)
+  string_t version_name          ; u16 len + "EVersion::Patch20_v116"
+  string_t d                     ; "PH"
+  u32 e = 0
+  u32 f_size
+  S001 { u32 count; u32 types[count]; S002 chunks[count]; }
+S002 chunk: u32 a; u32 b_size; S003(within b_size)
+S003: u32 a; u32 version; string_t version_name; u32 b; u32 c_size;
+      S004 c_data[c_size]; u32 d; u32 e_size; byte e_data[e_size]
+S004: u8 present; if present: u32 size; S005 payload[size]
+```
+(`string_t` is a u16 byte-length followed by that many Latin-1/ASCII bytes.)
+
+`S005` is a type-definition segment plus a member-data segment:
+
+- **SGDD** (uppercase): `magic "SGDD"`, `u32 type` (1 or 2; if 2 a `u64` CRC follows), `u32 size`;
+  payload of `SGDd` entries: `magic "SGDd"`, `u32 a`, `u32 b_size`; payload is an RTTI class
+  definition: `u64 index`, `i32 likely_version`, `string_t class_name`, `i32 field_count`,
+  `fields[field_count]` each `string_t field_name`, `i16 field_type`.
+- **SGDm**: `magic "SGDm"`, `u32 f`, `u32 g`, `u64 h` (root object reference; 20 bytes).
+- **SGDS** (uppercase): `magic "SGDS"`, `u32 type` (1 or 2; if 2 a `u64` CRC follows), `u32 size`;
+  payload of `SGDs` entries: `magic "SGDs"` (lowercase s), `i32 a`, `i32 payload_size`, then
+  payload: `u64 object_id`, `u64 rtti_class_index`, then the class fields encoded per the SGDD
+  field definitions of the chunk.
+
+Field type codes observed (from the template enum and verified by exact payload consumption):
+`2` int8, `3` int16, `5` int32, `6` uint32, `7` uint64, `8` 8-byte value (U008),
+`9` float32, `11` bool (1 byte), `12` string_t, `14` vector3 (3×f32), `20` pair(i32, string_t),
+`25` vector<uint64>, `30` vector<string_t>, `39`/`40` vector<byte> (u32 count + bytes),
+`41` vector<int16>, `43`/`44` vector<int32>, `56` vector<u64 ptr>, `57` vector<uint64>,
+`85` pointer (u64), `86` vector<u64 ptr>. `rtt_pointer_t` values are object IDs matching the
+`object_id` of another SGDS entry in the same segment.
+
+### 13.2 Verification measurements (all three samples)
+
+A generic parser over every member entry consumed exactly the entry payload size for
+17,202/17,249 entries in `ghost.sav`, 12,355/12,361 in `christmas.sav` and 7,289/7,312 in
+`endgame.sav`. Every mismatch is in two classes that the template handles with custom,
+hard-coded layouts (`Savegame::Difficulty::Trigger`: 3 each; `Savegame::Challenges::Challenge`:
+44/3/20). Every class used by the editor (`Skills::SkillInstance`,
+`Savegame::Inventory::Item`, `Savegame::Inventory::ItemId`, `Savegame::Inventory::BaseItem::Mod`,
+`Savegame::ProgressionState::Bucket`) parses with exact consumption on all entries.
+
+### 13.3 Skills
+
+Class `Skills::SkillInstance`: `m_NameId` (string, e.g. `height_jump`, legend names start
+`LP_`), `m_SkillLevel` (int16), `m_SkillSlot` (int8), `m_LearnMethod` (pair<int32,string>,
+e.g. `(1,"Cheat")`, `(0,"Learned")`).
+
+| sample | base skills | legend skills | example |
+|---|---|---|---|
+| `ghost.sav` | 72 | 15 | `height_jump` = 1; `LP_1h_slash_dmg` = 25 |
+| `christmas.sav` | 66 | 14 | `LP_1h_slash_dmg` = 30000 |
+| `endgame.sav` | 68 | 10 | `height_jump` = 1; `LP_1h_slash_dmg` = 25 |
+
+The heuristic scanner's u16 values after `name_skill` were not the real skill level (e.g.
+`height_jump_skill` 255 vs the RTTI `m_SkillLevel` 1). The RTTI value is authoritative.
+`engine/dl2save.py` exposes `find_skill('height_jump')` and the legacy alias
+`find_skill('height_jump_skill')`, and writes the int16 at `m_SkillLevel`'s exact offset
+(accepted range 0..32767 for this signed field).
+
+### 13.4 Inventory
+
+Class `Savegame::Inventory::Item` fields (names fixed; offsets per entry depend on vector sizes
+before them, so they are computed per entry):
+`m_SlotId` int16, `m_IsVisited` bool, `m_Id` ptr, `m_CraftPlanId` ptr, `m_BulletId` ptr,
+`m_BaseCraftItemId` ptr, `m_BlueprintId` uint64, `m_Mods` vector<ptr>, `m_CraftParts`
+vector<ptr>, `m_Seed` int32, `m_Count` int32, `m_Condition` float32, `m_RepairsDone` int32,
+`m_TakenOnArena` bool, `m_Antizin` float, `m_EvolvingItemXP` float,
+`m_EvolvingItemCooldownTimeLeft` float, `m_CounterStatisticsValue` uint32,
+`m_ItemAppearanceId` ptr (Patch18), plus `m_ShootMode` pair (Patch20).
+
+- **Name**: `m_Id` points to a `Savegame::Inventory::ItemId` entry `{m_Id: int32, m_NameId:
+  string_t}` in the same chunk; `m_NameId` is the item ID (e.g. `Token_Exploration`,
+  `Chapter1_Elite_Mission_Ticket`). All items resolved in all samples.
+- **Level and seed**: `m_Seed` is a packed u32: low u16 = level (stored ×1024, e.g. 3072, 4096,
+  6144, 9216), high u16 = seed. This matches the heuristic parser's separate `level`/`seed`
+  fields on `endgame.sav` (e.g. item `Chapter2_Regular_Mission_Ticket`: level 3072, seed 7312 =
+  `0x1C900C00`). Writes go to the two u16 halves in place.
+- **Amount**: `m_Count` int32 (values like 999, 9999, 99999999; editable 0..2^31-1 in the RTTI
+  path).
+- **Durability**: `m_Condition` float32 (e.g. 149.0, 209.0; `-1.0` means not applicable).
+- **Counter stats**: `m_CounterStatisticsValue` uint32 (read-only in the editor).
+- **Mods**: `m_Mods` pointers → `Savegame::Inventory::BaseItem::Mod {m_Id ptr, m_Condition,
+  m_Cooldown, m_ActiveTime}` → `ItemId.m_NameId`, exposed as names (read-only).
+- Item counts: `ghost.sav` 1,146; `christmas.sav` 958; `endgame.sav` 457 (all names resolved;
+  no two items share an ItemId entry in the samples).
+
+Editing implemented and round-trip verified on all three samples (`tests/test_dl2save.py`):
+`setItemField` writes level/seed/amount/durability at the computed field offsets; nothing else in
+the entry changes.
+
+**Item ID swap (RTTI)**: the ItemId entry's `m_NameId` string_t has capacity =
+`entry_payload_end - (string_length_offset + 2)`. `swapItemId` accepts a printable
+`[A-Za-z0-9_]+` ID containing `_`, length ≤ capacity, and writes in place:
+`u16 new_length + new_id + NUL padding` (same total bytes; no entry/segment resizing).
+Re-parsing shows the new name with the same item record and fields. **[inferred]** the game
+accepts shorter IDs padded with NULs inside the fixed entry payload; this must be confirmed in
+game (PC or PS5) in Phase 4. Items sharing one ItemId entry (none in samples) are refused.
+
+### 13.5 Progression buckets (legend levels, player levels)
+
+Class `Savegame::ProgressionState::Bucket`: `m_Type` pair<int32,string>, `m_Level` uint32,
+`m_Points` 8-byte value. Exposed read-only as `save.buckets` (name/level/points). Measured:
+Traversal 25, Combat 25, Exploration 1, World 1, Inhibitors 157, LegendPoints 250
+(ghost/christmas: LegendPoints 250/300). Edits are not exposed until proven in game.
+
+### 13.6 How the editor chooses a parser
+
+`engine/dl2save.py::loadSave` first parses the outer SGDS/SGDD headers and their CRC status,
+then tries `engine/dl2rtti.py::parseRtti` (the typed layout above). If it succeeds (it does on all
+three samples), `save.parser == 'rtti'`, skills/items/buckets come from the typed graph, and
+unlockables are still listed with the byte scanner. If the body doesn't fit the RTTI structure,
+the ported DL2_Save_Editor heuristic parser runs as a fallback (`save.parser == 'legacy'`), with
+typed errors instead of crashes. Serialization invariants (length fixed, type-2 CRC-64
+recomputed after edits, deterministic re-gzip iff input was gzipped, byte-identical when
+unchanged) are shared by both paths.
