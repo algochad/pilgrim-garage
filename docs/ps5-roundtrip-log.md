@@ -10,6 +10,7 @@ save sent back and loaded in Dying Light 2; item amount edit confirmed in game.
 |---|---|---|---|---|---|---|
 | 1 | 2026-12-30 | PS5-994 / 14.42 (`14420001`) | Connect → Sign in → Pair → Download → Edit/Prepare | real download + decrypt | Connect found PS5 via unicast sweep; Pair needed Linux unprivileged ports (`ip_unprivileged_port_start=1004`) and ufw allow TCP 1004-1005/UDP 1006; Pair and Download succeeded; decrypt produced `sdimg_DATA/.../save_main_0.sav` (gzip, Patch31_v142, RTTI) | docs/dl2-ps5-layout.md; session 20261230-220547 |
 | 2 | 2026-12-30 | PS5-994 / 14.42 (`14420001`) | Edit (5 item amounts) → Prepare → delete PS5 save → Send back | edited save loads on PS5 | Send sent both 20 MiB files (`sdimg_DATA`, `sdimg_sce_bu_DATA`) after PS5 Data Transfer picked "User Data" only; console restarted; **in-game verified: miscellaneous item count 1 → 999 as set**; app did not mark sentAt because `dt_source` waits for a next command connection after the final `0xb3`/`0x94` exchange (fixed: `send_transfer_complete`) | app.log 22:37–22:41 UTC+8; upload/encrypted.img hash `0d5d9f65…`; session 20261230-220547 |
+| 3 | 2026-12-31 | PS5-994 / 14.42 (`14420001`) | Re-download (legend unlocked in-game) → Edit 41 changes → Prepare → delete PS5 save → Send back | edited save loads; progress/inventory edits visible | Send completed at 13:08:25 UTC+8 (session 20261231-125559, 41 changes: 37 item-field + 4 progression); **in-game verified by user: legend level 300 (Expected LegendPoints Level 300 · Points 11118000), so LegendPoints bucket edit was accepted**; same save also carried crafting parts/plants 9999, valuables 999, MilitaryTech/tokens 9999, winter presents 3999, inhibitors 120, Traversal/Combat already max | app.log 13:08:25 UTC+8; changes.json 41; session 20261231-125559 |
 
 ## In-game verification checklist (to fill after a real send-back)
 
@@ -41,5 +42,10 @@ save sent back and loaded in Dying Light 2; item amount edit confirmed in game.
   Selecting the save in Saved Saves → Edit loads `edited/` so it can be edited again and re-sent; if
   the edited file is unchanged the prepared image is reused without another GarlicSaves encrypt job,
   and any new edit changes the hash so Prepare runs exactly one new encrypt job.
-- Still to test: **Put the originals back**, progression edit (Traversal/Combat buckets) in game,
-  skill edits, item ID swap, multiple send rounds.
+- **2026-12-31 round (session 20261231-125559)**: `LegendPoints` bucket edit accepted in-game —
+  user confirmed legend level 300 after send (set from Level 12/26,499 to Level 300/11,118,000;
+  Inhibitors set to 120 in the same save). Same send included crafting materials/plants at 9999,
+  valuables at 999, MilitaryTech and SpecialInfected tokens at 9999, winter presents at 3999.
+  The user has not separately reported whether Inhibitors (health/stamina) changed in-game.
+- Still to test: **Put the originals back**, Inhibitors health/stamina effect, skill edits,
+  item ID swap (katana/weapon presets), and PS4/DL1/Beast on real hardware.
